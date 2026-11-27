@@ -15,7 +15,8 @@
     "pack": "node -e \"require('fs').existsSync('app.json')||(console.error('Run npm run configure -- <relay-url> first'),process.exit(1))\" && npm run build && evenhub pack app.json dist -o pve-status.ehpk"
   },
   "dependencies": {
-    "@evenrealities/even_hub_sdk": "^0.0.16"
+    "@evenrealities/even_hub_sdk": "^0.0.16",
+    "@evenrealities/pretext": "^0.1.4"
   },
   "devDependencies": {
     "@evenrealities/evenhub-cli": "^0.2.0",

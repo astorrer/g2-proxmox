@@ -33,13 +33,13 @@
         font: 12px/1.35 ui-monospace, SFMono-Regular, Menlo, monospace;
         white-space: pre; overflow-x: auto; margin: 0;
       }
-      .pager { display: flex; gap: 8px; margin-top: 8px; }
+      .pager { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
     </style>
   </head>
   <body>
     <main>
       <h1>PVE Status</h1>
-      <p>Proxmox status on your G2, through a relay on your tailnet. Swipe on the glasses to change page, tap to refresh, double-tap to exit.</p>
+      <p>Proxmox status on your G2, through a relay on your tailnet. On the glasses: swipe to move, tap to open, double-tap to go back. The system menu has Refresh and Home.</p>
 
       <form id="settings" autocomplete="off">
         <label for="url">Relay URL</label>
@@ -50,10 +50,12 @@
       </form>
 
       <div id="status"></div>
-      <pre class="lens" id="mirror" aria-label="What the glasses show"></pre>
+      <div id="mirror" aria-label="Preview of the glasses screen"></div>
       <div class="pager">
-        <button class="ghost" id="prev" type="button">Prev page</button>
-        <button class="ghost" id="next" type="button">Next page</button>
+        <button class="ghost" id="up" type="button">Up</button>
+        <button class="ghost" id="down" type="button">Down</button>
+        <button class="ghost" id="tap" type="button">Tap</button>
+        <button class="ghost" id="back" type="button">Back</button>
       </div>
     </main>
     <script type="module" src="/src/main.ts"></script>

@@ -1,6 +1,12 @@
 import {
   waitForEvenAppBridge,
   CreateStartUpPageContainer,
+  ImageContainerProperty,
+  ImageRawDataUpdate,
+  ListContainerProperty,
+  ListItemContainerProperty,
+  MenuContainerProperty,
+  MenuItemProperty,
   OsEventTypeList,
   RebuildPageContainer,
   TextContainerProperty,
@@ -9,23 +15,32 @@ import {
 } from '@evenrealities/even_hub_sdk'
 import type { Summary } from '../../relay/src/types.ts'
 import { fetchSummary, type RelaySettings } from './api.ts'
-import { BODY_Y, HEADER_H, SCREEN, renderScreen, sameView, screenToText, viewsFor, type Screen, type View } from './render.ts'
+import { diff, record, snapshot, type Change, type Snapshot } from './changes.ts'
+import { renderBars, renderPreview, type BarsImage } from './draw.ts'
+import {
+  BODY_Y, HEADER_H, HOME, LIST_ROW_H, LIST_X, MARGIN, SCREEN,
+  cellRegion, renderScreen, rowView, textPageCount,
+  type Route, type Screen, type ScreenState, type Tone,
+} from './render.ts'
 
 // Glasses controls:
-//   swipe down / up  next / previous page (overview, alerts, one page per node)
-//   tap              refresh now
-//   double-tap       exit
+//   list pages   swipe moves the highlight, tap opens, double-tap goes back
+//   text pages   swipe pages through long text, tap refreshes, double-tap goes back
+//   Home         double-tap exits
+//   menu         Refresh / Home (system context menu)
 const REFRESH_MS = 15_000
-
-// Container ids: 1 = header left, 2 = header right, 3.. = body columns.
-type Box = { id: number; name: string; x: number; y: number; w: number; h: number; text: string; capture?: boolean; dim?: boolean }
+const STORE_KEY = 'pve.state.v1'
+const MENU = { refresh: 1, home: 2 }
 
 const state = {
   summary: undefined as Summary | undefined,
   error: undefined as string | undefined,
-  view: { kind: 'overview' } as View,
-  foreground: true,
+  route: HOME as Route,
   settings: { url: import.meta.env.VITE_RELAY_URL ?? '', token: '' } as RelaySettings,
+  snap: undefined as Snapshot | undefined,
+  changes: [] as Change[],
+  lastSeen: 0, // ms; changes after this count as "new"
+  cursor: 0, // phone preview only; the glasses keep their own highlight
 }
 
 let bridge: EvenAppBridge | undefined
@@ -42,41 +57,121 @@ async function save(key: string, value: string) {
   else try { localStorage.setItem(key, value) } catch { /* private mode */ }
 }
 
-// ---------- rendering ----------
-
-function currentScreen(): Screen {
-  const views = viewsFor(state.summary)
-  let page = views.findIndex(v => sameView(v, state.view))
-  if (page < 0) {
-    page = 0
-    state.view = views[0]
+async function loadHistory() {
+  try {
+    const raw = await load(STORE_KEY)
+    if (!raw) return
+    const h = JSON.parse(raw) as { snap?: Snapshot; changes?: Change[]; lastSeen?: number }
+    state.snap = h.snap
+    state.changes = h.changes ?? []
+    state.lastSeen = h.lastSeen ?? 0
+  } catch (e) {
+    console.warn('Ignoring unreadable history', e)
   }
-  return renderScreen({ summary: state.summary, view: state.view, page, pages: views.length, now: new Date(), error: state.error })
+}
+const saveHistory = () =>
+  save(STORE_KEY, JSON.stringify({ snap: state.snap, changes: state.changes, lastSeen: state.lastSeen }))
+
+// ---------- screen ----------
+
+function screenState(): ScreenState {
+  return {
+    summary: state.summary,
+    route: state.route,
+    now: new Date(),
+    error: state.error,
+    changes: state.changes,
+    unseen: state.changes.filter(c => c.at > state.lastSeen).length,
+  }
 }
 
-function boxesFor(sc: Screen): Box[] {
-  return [
-    { id: 1, name: 'hdr-left', x: 0, y: 0, w: 400, h: HEADER_H, text: sc.headerLeft },
-    { id: 2, name: 'hdr-right', x: 400, y: 0, w: SCREEN.width - 400, h: HEADER_H, text: sc.headerRight, dim: true },
-    ...sc.columns.map((c, i) => ({
-      id: 3 + i, name: `col${i}`, x: c.x, y: BODY_Y, w: c.width, h: SCREEN.height - BODY_Y,
-      text: c.lines.join('\n'), capture: i === 0,
-    })),
-  ]
-}
+const currentScreen = () => renderScreen(screenState())
 
-const toProperty = (b: Box) => new TextContainerProperty({
-  xPosition: b.x, yPosition: b.y, width: b.w, height: b.h,
-  borderWidth: 0, borderColor: 0, paddingLength: 4,
-  containerID: b.id, containerName: b.name,
-  content: b.text || ' ', // empty content is rejected
-  textColor: b.dim ? 3 : 4,
-  isEventCapture: b.capture ? 1 : 0,
+const menu = () => new MenuContainerProperty({
+  menuItems: [
+    new MenuItemProperty({ itemID: MENU.refresh, itemName: 'Refresh' }),
+    new MenuItemProperty({ itemID: MENU.home, itemName: 'Home' }),
+  ],
 })
 
-let shown: { layout: string; columns: number; texts: Map<number, string> } | undefined
+interface TextBox { id: number; name: string; x: number; y: number; w: number; h: number; text: string; capture?: boolean; tone?: Tone; border?: boolean; pad?: number }
 
-// Serialize paints: a refresh and a swipe must not interleave their sends.
+// textColor 0..4 measures at about 70%, 77%, 77%, 90% and 100% brightness.
+const BRIGHTNESS: Record<Tone, number> = { bright: 4, normal: 4, dim: 0 }
+
+// Container ids: 1 header, 2 rule, 3 list, 4..9 row lines or text columns,
+// 10.. bar image tiles. At most 8 text containers: header + rule + 6.
+function textBoxes(sc: Screen): TextBox[] {
+  const boxes: TextBox[] = [
+    { id: 1, name: 'header', x: MARGIN, y: 0, w: SCREEN.width - 2 * MARGIN, h: HEADER_H, text: sc.header, pad: 6 },
+    { id: 2, name: 'rule', x: MARGIN, y: HEADER_H - 1, w: SCREEN.width - 2 * MARGIN, h: 2, text: ' ', border: true },
+  ]
+  if (sc.list) {
+    const region = cellRegion(sc)
+    sc.list.rows.forEach((r, i) => {
+      const v = rowView(r.cell, region.w)
+      boxes.push({
+        // A text line's centre sits ~14px below its container top; a list
+        // row's centre is 20px below the row top. Offset by the difference.
+        id: 4 + i, name: `row${i}`, x: region.x, y: BODY_Y + 6 + i * LIST_ROW_H, w: region.w, h: LIST_ROW_H - 4,
+        text: v.line, tone: v.tone,
+      })
+    })
+  } else {
+    (sc.columns ?? []).forEach((c, i) => boxes.push({
+      id: 4 + i, name: `col${i}`, x: c.x, y: BODY_Y + 2, w: c.width, h: SCREEN.height - BODY_Y - 2,
+      text: c.lines.join('\n'), capture: i === 0, tone: c.tone,
+    }))
+  }
+  return boxes
+}
+
+const toText = (b: TextBox) => new TextContainerProperty({
+  xPosition: b.x, yPosition: b.y, width: b.w, height: b.h,
+  borderWidth: b.border ? 1 : 0, borderColor: b.border ? 4 : 0, paddingLength: b.pad ?? 0,
+  containerID: b.id, containerName: b.name,
+  content: b.text || ' ', // empty content is rejected
+  textColor: BRIGHTNESS[b.tone ?? 'normal'],
+  isEventCapture: b.capture ? 1 : 0,
+  zOrderIndex: Z.text + b.id,
+})
+
+// Stacking: bar images at the back, text in front. Their black background
+// would otherwise hide text that shares rows with the bars. Once any
+// container sets zOrderIndex, every one must, with unique values.
+const Z = { image: 1, list: 10, text: 20 }
+
+function pageFor(sc: Screen, bars: BarsImage | undefined) {
+  const textObject = textBoxes(sc).map(toText)
+  const listObject = sc.list
+    ? [new ListContainerProperty({
+        // Exactly as tall as its rows: the firmware centres a list vertically
+        // in spare space, which would push rows out of line with the cells.
+        xPosition: LIST_X, yPosition: BODY_Y, width: sc.list.width, height: sc.list.rows.length * LIST_ROW_H,
+        borderWidth: 0, borderColor: 0, paddingLength: 0,
+        containerID: 3, containerName: 'list', isEventCapture: 1, zOrderIndex: Z.list,
+        itemContainer: new ListItemContainerProperty({
+          itemCount: sc.list.rows.length,
+          itemWidth: sc.list.width - 4,
+          isItemSelectBorderEn: 1,
+          itemName: sc.list.rows.map(r => r.label),
+        }),
+      })]
+    : []
+  const imageObject = (bars?.tiles ?? []).map((t, i) => new ImageContainerProperty({
+    xPosition: bars!.x + t.x, yPosition: bars!.y + t.y, width: t.w, height: t.h,
+    containerID: 10 + i, containerName: `img${i}`, zOrderIndex: Z.image + i,
+  }))
+  return {
+    containerTotalNum: textObject.length + listObject.length + imageObject.length,
+    textObject, listObject, imageObject, menuObject: menu(),
+  }
+}
+
+let shown: { structure: string; texts: Map<number, string>; tiles: string[] } | undefined
+let rebuildRetries = 0
+
+// Serialize paints: a refresh and a tap must not interleave their sends.
 let painting: Promise<void> = Promise.resolve()
 function paint(): Promise<void> {
   painting = painting.then(paintNow).catch(e => console.error('paint failed', e))
@@ -85,56 +180,115 @@ function paint(): Promise<void> {
 
 async function paintNow() {
   const sc = currentScreen()
-  const mirror = document.getElementById('mirror')
-  if (mirror) mirror.textContent = screenToText(sc)
+  if (sc.list) state.cursor = Math.min(state.cursor, sc.list.rows.length - 1)
+  const bars = renderBars(sc)
+  showPreview(sc, bars)
   if (!bridge) return
 
-  const boxes = boxesFor(sc)
-  if (!shown || shown.layout !== sc.layout || shown.columns !== sc.columns.length) {
-    // New geometry: replace the whole page.
-    const page = { containerTotalNum: boxes.length, textObject: boxes.map(toProperty) }
-    if (!shown) await bridge.createStartUpPageContainer(new CreateStartUpPageContainer(page))
-    else await bridge.rebuildPageContainer(new RebuildPageContainer(page))
-  } else {
-    // Same geometry: push only the text that changed. Sends are sequential;
-    // the BLE link doesn't like concurrent updates.
-    for (const b of boxes) {
-      if (shown.texts.get(b.id) === b.text) continue
-      await bridge.textContainerUpgrade(new TextContainerUpgrade({ containerID: b.id, containerName: b.name, content: b.text || ' ' }))
+  const tiles = bars?.tiles ?? []
+  const boxes = textBoxes(sc)
+  const textKey = (b: TextBox) => `${b.tone ?? ''}|${b.text}`
+  const structure = `${sc.structure}#${bars ? `${bars.x},${bars.y}:` : ''}${tiles.map(t => `${t.w}x${t.h}`).join(',')}`
+  let pushTiles = tiles.map(() => true)
+  if (!shown || shown.structure !== structure) {
+    // New layout: replace the page (this also resets the list highlight).
+    const page = pageFor(sc, bars)
+    let ok = shown
+      ? await bridge.rebuildPageContainer(new RebuildPageContainer(page))
+      : (await bridge.createStartUpPageContainer(new CreateStartUpPageContainer(page))) === 0
+    // A page can already exist if the web view reloaded (e.g. dev hot reload);
+    // then the startup create fails and a rebuild is what's needed.
+    if (!ok && !shown) ok = await bridge.rebuildPageContainer(new RebuildPageContainer(page))
+    if (!ok) {
+      // The firmware rejects rebuilds while the system menu is closing.
+      // Leave the page marked dirty and try again shortly.
+      console.warn('page build rejected, retrying:', sc.structure)
+      shown = { structure: '(dirty)', texts: new Map(), tiles: [] }
+      if (++rebuildRetries <= 5) setTimeout(() => void paint(), 400)
+      return
     }
+    rebuildRetries = 0
+  } else {
+    // Same layout: push only the text that changed, one send at a time.
+    for (const b of boxes) {
+      if (shown.texts.get(b.id) === textKey(b)) continue
+      await bridge.textContainerUpgrade(new TextContainerUpgrade({
+        containerID: b.id, containerName: b.name, content: b.text || ' ', textColor: BRIGHTNESS[b.tone ?? 'normal'],
+      }))
+    }
+    pushTiles = tiles.map((t, i) => shown!.tiles[i] !== t.key)
   }
-  shown = { layout: sc.layout, columns: sc.columns.length, texts: new Map(boxes.map(b => [b.id, b.text])) }
+  // Images must go one at a time.
+  for (const [i, t] of tiles.entries()) {
+    if (!pushTiles[i]) continue
+    const result = await bridge.updateImageRawData(new ImageRawDataUpdate({ containerID: 10 + i, containerName: `img${i}`, imageData: t.png }))
+    if (result !== 'success') console.warn('image update failed:', result)
+  }
+  shown = { structure, texts: new Map(boxes.map(b => [b.id, textKey(b)])), tiles: tiles.map(t => t.key) }
 }
+
+// ---------- data ----------
 
 async function refresh() {
   try {
-    state.summary = await fetchSummary(state.settings)
+    const summary = await fetchSummary(state.settings)
+    const next = snapshot(summary)
+    if (state.snap) {
+      // The first diff after launch covers the time the app was closed.
+      const away = !state.summary
+      state.changes = record(state.changes, diff(state.snap, next), Date.now(), away)
+    }
+    state.snap = next
+    state.summary = summary
     state.error = undefined
+    void saveHistory()
   } catch (e) {
     state.error = (e as Error).message
   }
-  setStatus(state.error ? `Error: ${state.error}` : `Updated ${new Date().toLocaleTimeString()} (${state.summary?.scenario ? `mock: ${state.summary.scenario}` : state.summary?.source})`)
+  const src = state.summary?.scenario ? `mock: ${state.summary.scenario}` : state.summary?.source
+  setStatus(state.error ? `Error: ${state.error}` : `Updated ${new Date().toLocaleTimeString()} (${src})`)
   await paint()
 }
 
 function startPolling() {
-  stopPolling()
-  void refresh()
-  timer = setInterval(() => { if (state.foreground) void refresh() }, REFRESH_MS)
-}
-function stopPolling() {
   if (timer) clearInterval(timer)
-  timer = undefined
+  void refresh()
+  timer = setInterval(() => void refresh(), REFRESH_MS)
 }
 
-function move(delta: number) {
-  const views = viewsFor(state.summary)
-  const i = Math.max(0, views.findIndex(v => sameView(v, state.view)))
-  state.view = views[(i + delta + views.length) % views.length]
+// ---------- navigation ----------
+
+function go(route: Route) {
+  state.route = route
+  state.cursor = 0
+  if (route.kind === 'changes') {
+    state.lastSeen = Date.now()
+    void saveHistory()
+  }
   void paint()
 }
 
-// ---------- glasses ----------
+function select(index: number) {
+  const row = currentScreen().list?.rows[index]
+  if (row) go(row.go)
+}
+
+function back() {
+  const sc = currentScreen()
+  if (sc.back) go(sc.back)
+  else if (bridge) void bridge.shutDownPageContainer(1) // root page: system exit dialog
+}
+
+// Swipes on text pages page through long content.
+function turnPage(delta: number) {
+  const r = state.route
+  if (r.kind !== 'alerts' && r.kind !== 'changes') return
+  const pages = textPageCount(screenState())
+  const page = Math.min(Math.max(0, r.page + delta), pages - 1)
+  if (page !== r.page) go({ ...r, page })
+}
+
+// ---------- glasses events ----------
 
 // CLICK_EVENT is 0 and protobuf drops zero fields, so a tap arrives with
 // eventType undefined. Resolve the default only when the envelope exists.
@@ -143,41 +297,52 @@ function eventTypeOf(envelope?: { eventType?: OsEventTypeList }): OsEventTypeLis
   return envelope.eventType ?? OsEventTypeList.CLICK_EVENT
 }
 
-async function startGlasses(b: EvenAppBridge) {
-  await paint() // creates the startup page
+function listen(b: EvenAppBridge) {
   const unsubscribe = b.onEvenHubEvent(event => {
-    const sys = eventTypeOf(event.sysEvent)
+    if (event.menuItemClickEvent) {
+      const id = event.menuItemClickEvent.itemID
+      if (id === MENU.refresh) void refresh()
+      else if (id === MENU.home) go(HOME)
+      return
+    }
+    const list = eventTypeOf(event.listEvent)
     const text = eventTypeOf(event.textEvent)
-    const is = (t: OsEventTypeList) => sys === t || text === t
+    const sys = eventTypeOf(event.sysEvent)
+    const any = (t: OsEventTypeList) => list === t || text === t || sys === t
 
-    if (is(OsEventTypeList.DOUBLE_CLICK_EVENT)) {
-      void b.shutDownPageContainer(1)
-    } else if (is(OsEventTypeList.CLICK_EVENT)) {
+    if (any(OsEventTypeList.DOUBLE_CLICK_EVENT)) {
+      back()
+    } else if (list === OsEventTypeList.CLICK_EVENT) {
+      select(event.listEvent?.currentSelectItemIndex ?? 0)
+    } else if (text === OsEventTypeList.CLICK_EVENT || (sys === OsEventTypeList.CLICK_EVENT && !currentScreen().list)) {
       void refresh()
     } else if (text === OsEventTypeList.SCROLL_BOTTOM_EVENT) {
-      move(+1)
+      turnPage(+1)
     } else if (text === OsEventTypeList.SCROLL_TOP_EVENT) {
-      move(-1)
-    } else if (sys === OsEventTypeList.FOREGROUND_EXIT_EVENT) {
-      state.foreground = false
-    } else if (sys === OsEventTypeList.FOREGROUND_ENTER_EVENT) {
-      state.foreground = true
-      void refresh()
+      turnPage(-1)
     } else if (sys === OsEventTypeList.SYSTEM_EXIT_EVENT || sys === OsEventTypeList.ABNORMAL_EXIT_EVENT) {
-      stopPolling()
+      if (timer) clearInterval(timer)
       unsubscribe()
     }
+    // FOREGROUND_ENTER/EXIT (4/5) fire when the system menu opens and closes
+    // over the app, so they are not a signal to pause refreshing.
   })
 }
 
-// ---------- phone-side settings page ----------
+// ---------- phone-side page ----------
+
+function showPreview(sc: Screen, bars?: BarsImage) {
+  const host = document.getElementById('mirror')
+  if (!host) return
+  host.replaceChildren(renderPreview(sc, bars, sc.list ? state.cursor : -1))
+}
 
 function setStatus(text: string) {
   const el = document.getElementById('status')
   if (el) el.textContent = text
 }
 
-function bindSettingsForm() {
+function bindPhoneUi() {
   const form = document.getElementById('settings') as HTMLFormElement
   const url = form.elements.namedItem('url') as HTMLInputElement
   const token = form.elements.namedItem('token') as HTMLInputElement
@@ -191,14 +356,24 @@ function bindSettingsForm() {
     setStatus('Saved. Refreshing...')
     startPolling()
   })
-  for (const [id, d] of [['prev', -1], ['next', 1]] as const) {
-    document.getElementById(id)?.addEventListener('click', () => move(d))
+
+  // Preview controls mirror the glasses gestures.
+  const on = (id: string, fn: () => void) => document.getElementById(id)?.addEventListener('click', fn)
+  const move = (d: number) => {
+    const sc = currentScreen()
+    if (sc.list) {
+      state.cursor = Math.min(Math.max(0, state.cursor + d), sc.list.rows.length - 1)
+      void paint()
+    } else turnPage(d)
   }
+  on('up', () => move(-1))
+  on('down', () => move(1))
+  on('tap', () => (currentScreen().list ? select(state.cursor) : void refresh()))
+  on('back', back)
 }
 
 // waitForEvenAppBridge never resolves in a plain browser, so give up after a
-// moment and run as a phone-only preview. That makes `npm run dev` useful on
-// its own, before the simulator or glasses are involved.
+// moment and run as a phone-only preview.
 async function connectBridge(ms = 2500): Promise<EvenAppBridge | undefined> {
   return Promise.race([waitForEvenAppBridge(), new Promise<undefined>(r => setTimeout(r, ms))])
 }
@@ -207,9 +382,14 @@ async function main() {
   bridge = await connectBridge()
   state.settings.url = (await load('relayUrl')) || state.settings.url
   state.settings.token = await load('relayToken')
-  bindSettingsForm()
-  if (bridge) await startGlasses(bridge)
-  else setStatus('No glasses bridge (browser preview).')
+  await loadHistory()
+  bindPhoneUi()
+  if (bridge) {
+    await paint() // creates the startup page
+    listen(bridge)
+  } else {
+    setStatus('No glasses bridge (browser preview).')
+  }
   startPolling()
 }
 

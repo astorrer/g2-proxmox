@@ -49,6 +49,11 @@ function guest(
     maxcpu: type === 'qemu' ? 4 : 2,
     mem: running ? memGiB * GiB : 0, maxmem: maxmemGiB * GiB,
     uptime: running ? uptime(vmid % 30, now) : 0,
+    // Containers always report disk use; VMs only with the guest agent (simulate that for odd vmids).
+    disk: type === 'lxc' || vmid % 2 ? (0.3 + (vmid % 5) * 0.1) * maxmemGiB * 4 * GiB : 0,
+    maxdisk: maxmemGiB * 4 * GiB,
+    netin: running ? (vmid % 7 + 1) * 0.37 * GiB : 0,
+    netout: running ? (vmid % 5 + 1) * 0.11 * GiB : 0,
     template: 0,
     ...extra,
   }

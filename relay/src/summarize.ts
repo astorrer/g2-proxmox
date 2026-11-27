@@ -1,4 +1,4 @@
-import type { Alert, GuestSummary, NodeSummary, Summary } from './types.ts'
+import type { Alert, GuestSummary, NodeSummary, Summary, TaskSummary } from './types.ts'
 
 // Subset of an entry from GET /api2/json/cluster/resources.
 export interface PveResource {
@@ -16,9 +16,12 @@ export interface PveResource {
   disk?: number
   maxdisk?: number
   uptime?: number
+  netin?: number
+  netout?: number
   template?: number
   lock?: string
   hastate?: string
+  tags?: string // semicolon-separated
 }
 
 // Subset of an entry from GET /api2/json/cluster/tasks.
@@ -45,6 +48,8 @@ export const DEFAULT_THRESHOLDS: Thresholds = {
   storage: 0.85,
   taskWindowSec: 24 * 3600,
 }
+
+const MAX_TASKS = 50
 
 const pct = (n: number) => `${Math.round(n * 100)}%`
 const ratio = (used = 0, max = 0) => (max > 0 ? used / max : 0)
@@ -85,8 +90,13 @@ export function summarize(
       mem: r.mem ?? 0,
       maxmem: r.maxmem ?? 0,
       uptime: r.uptime ?? 0,
+      disk: r.disk ?? 0,
+      maxdisk: r.maxdisk ?? 0,
+      netin: r.netin ?? 0,
+      netout: r.netout ?? 0,
       ...(r.lock ? { lock: r.lock } : {}),
       ...(r.hastate ? { ha: r.hastate } : {}),
+      ...(r.tags ? { tags: r.tags.split(/[;,\s]+/).filter(Boolean) } : {}),
     }
     let node = nodes.get(r.node)
     if (!node) {
@@ -120,6 +130,19 @@ export function summarize(
   }
 
   const since = now.getTime() / 1000 - t.taskWindowSec
+  const recent: TaskSummary[] = tasks
+    .filter(task => task.starttime >= since)
+    .sort((a, b) => b.starttime - a.starttime)
+    .slice(0, MAX_TASKS)
+    .map(task => ({
+      type: task.type,
+      ...(task.id ? { id: task.id } : {}),
+      node: task.node,
+      state: !task.status ? 'running' : task.status === 'OK' ? 'ok' : task.status.startsWith('WARNINGS') ? 'warnings' : 'failed',
+      ...(task.status && task.status !== 'OK' && !task.status.startsWith('WARNINGS') ? { message: task.status } : {}),
+      start: task.starttime,
+      ...(task.endtime ? { end: task.endtime } : {}),
+    }))
   for (const task of tasks) {
     if (task.starttime < since || !task.status || task.status === 'OK') continue
     if (task.status.startsWith('WARNINGS')) continue
@@ -152,5 +175,6 @@ export function summarize(
     },
     nodes: list,
     alerts: merged,
+    tasks: recent,
   }
 }

@@ -2,14 +2,17 @@
 
 Proxmox VE status on your [Even Realities G2](https://www.evenrealities.com/) glasses, served over your Tailscale network.
 
-![Overview page in the Even Hub simulator](docs/overview.png)
-![Node page in the Even Hub simulator](docs/node.png)
+| Home | Node | Guest | Changes |
+|---|---|---|---|
+| ![Home](docs/home.png) | ![Node](docs/node.png) | ![Guest](docs/guest.png) | ![Changes](docs/changes.png) |
 
-- **Overview:** nodes online, guests running, CPU and RAM per node, and the top alerts
+- **Home:** Alerts, Changes and each node, with a status cell beside each row: the top alert, the latest change, or the node's CPU, RAM and running guests
+- **Node:** every VM and container with its status, CPU, RAM, and any lock (`backup`, `snapshot`, ...)
+- **Guest:** status and uptime, CPU, memory, disk, network, last backup, lock, HA state and tags
 - **Alerts:** nodes offline, storage at 85% or more, CPU or RAM at 90% or more, HA errors, and failed tasks in the last 24h (for example a broken backup)
-- **One page per node:** every VM and container with its status, CPU, RAM, and any lock (`backup`, `snapshot`, ...)
+- **Changes:** what changed since you last looked, including while the app was closed: guests stopping, starting or restarting, nodes going offline or coming back, backups starting and finishing, and alerts appearing or resolving
 
-On the glasses: **swipe** to change page, **tap** to refresh, **double-tap** to exit. Status refreshes every 15 seconds while the app is in the foreground.
+**On the glasses:** on list pages, **swipe** moves the highlight, **tap** opens the row, and **double-tap** goes back. On text pages (Guest, Alerts, Changes), swipe pages through long content and tap refreshes. Double-tap on Home exits. The system menu has **Refresh** and **Home**. Status refreshes every 15 seconds.
 
 ## How it works
 
@@ -126,21 +129,34 @@ Open the app on your phone once. Enter the relay URL and `RELAY_TOKEN`, then tap
 
 ```sh
 cd relay && npm test     # summary logic and HTTP server
-cd plugin && npm test    # screen layout: column widths, row limits, ASCII only
+cd plugin && npm test    # every reachable screen in every scenario fits; change detection
 cd plugin && npm run build
 ```
 
 Notes on the G2 display, found by testing in the simulator:
 
-- The font is **proportional**, so you can't align columns by padding with spaces. Each table column is a separate text container at a fixed pixel offset. See `plugin/src/render.ts`.
-- A page can have at most 8 text containers. This layout uses 2 for the header and up to 6 for columns.
-- Lines are about 26px apart, so the 244px body fits 8 rows. Long node lists split into extra pages.
+- The font is **proportional**, so you can't align columns by padding with spaces. Each column is a separate text container at a fixed pixel offset. See `plugin/src/render.ts`.
+- A page can have at most 8 text containers. List pages use 2 for the header and one per row for the status cells. Text pages use 2 for the header and one per column.
+- The firmware line height is 27px, so the 244px body fits 8 lines.
+- **Native lists:** the firmware draws the highlight, and rows are 40px apart. Moving the highlight sends **no event**; only a tap does, with the row's index. So cells can't follow the highlight.
+  - The firmware vertically centers a list in any spare container height. So the list container is sized to exactly its rows.
+  - Lists are kept to 6 rows, with Prev/Next rows for more, so they never scroll natively and the cells stay lined up.
+- **All text is the firmware font.** It's built in (Even's packages call it "evenroster") and can't be used in images. So every row's status line is a firmware text container. [`@evenrealities/pretext`](https://www.npmjs.com/package/@evenrealities/pretext) has its exact glyph widths, so values are placed at pixel stops by padding with spaces (5px each). Right-aligned numbers land within one space of their stop and never past it. See `composeLine` in `plugin/src/render.ts`.
+- **Bars are images, behind the text.** The meters are drawn on a canvas and sent as image tiles, each at most 288×144 (`plugin/src/draw.ts`). Images draw on top of text by default, and their black background would hide it, so every container gets a `zOrderIndex` with images at the back.
+- **The panel's brightness response is far from linear.** Grey 17 of 255 already shows at about 38% brightness, and everything above about 60% grey is full brightness. So the bars are drawn in the brightness actually wanted, then mapped through the inverse of the measured curve. The curve was measured in the simulator, so re-check it on hardware.
+- A firmware text line that reaches the exact right edge of its container wraps and shows a scrollbar, so leave a few pixels of slack.
+- **Firmware `textColor` 0–4** shows at about 70%, 77%, 77%, 90% and 100% brightness.
+- **Simulator screenshots store brightness in the alpha channel.** View them over black, not white, or dim pixels look *brighter*.
+- A rebuild resets the list highlight. So list labels avoid fast-changing values, and refreshes update the cells in place.
+- Opening and closing the system menu sends `FOREGROUND_ENTER` and `FOREGROUND_EXIT`, so don't treat those as "app backgrounded".
+- The firmware rejects a rebuild while the menu is closing. The plugin retries.
 - Keep text in ASCII. The firmware drops glyphs it doesn't have.
 
 ## Roadmap
 
 - [ ] Verify the layout on real G2 hardware
-- [ ] Per-guest detail page (disk, network, uptime)
+- [x] Per-guest detail page
+- [x] Changes since you last looked
 - [ ] Natural-language questions about the cluster through an LLM on the relay ("what's using CPU on pve2?"), read-only
 - [ ] Power actions (start, stop, restart) using a separate scoped token, with confirmation on the glasses
 

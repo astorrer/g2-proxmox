@@ -192,3 +192,11 @@ test('mock control routes do not exist outside mock mode', async () => {
     server.close()
   }
 })
+
+test('summary lists recent tasks newest first with a simple state, and guest disk/net', () => {
+  const s = run('homelab')
+  assert.deepEqual(s.tasks.map(t => `${t.type} ${t.id} ${t.state}`), ['vzdump 202 running', 'vzdump 201 failed', 'vzdump 101 ok'])
+  assert.equal(s.tasks[1].message, 'job errors')
+  const jf = s.nodes[0].guests.find(g => g.vmid === 101)!
+  assert.ok(jf.disk > 0 && jf.maxdisk > jf.disk && jf.netin > 0)
+})

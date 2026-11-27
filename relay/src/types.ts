@@ -18,8 +18,23 @@ export interface GuestSummary {
   mem: number // bytes
   maxmem: number // bytes
   uptime: number // seconds
+  disk: number // bytes used (VMs report 0 unless the guest agent is running)
+  maxdisk: number
+  netin: number // bytes since start
+  netout: number
   lock?: string // e.g. "backup", "snapshot", "migrate"
   ha?: string // HA state, if managed
+  tags?: string[]
+}
+
+export interface TaskSummary {
+  type: string // vzdump, qmstart, vzstart, ...
+  id?: string // usually the vmid
+  node: string
+  state: 'running' | 'ok' | 'warnings' | 'failed'
+  message?: string // error text for failed tasks
+  start: number // unix seconds
+  end?: number
 }
 
 export interface NodeSummary {
@@ -46,4 +61,5 @@ export interface Summary {
   }
   nodes: NodeSummary[]
   alerts: Alert[]
+  tasks: TaskSummary[] // last 24h, newest first, capped
 }
