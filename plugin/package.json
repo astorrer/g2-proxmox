@@ -1,0 +1,26 @@
+{
+  "name": "g2-proxmox-plugin",
+  "version": "0.1.0",
+  "description": "Even Realities G2 plugin showing Proxmox VE host and guest status",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "configure": "node scripts/configure.mjs",
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "test": "node --test 'test/**/*.test.ts'",
+    "simulate": "evenhub-simulator http://localhost:5173",
+    "qr": "evenhub qr --port 5173",
+    "pack": "node -e \"require('fs').existsSync('app.json')||(console.error('Run npm run configure -- <relay-url> first'),process.exit(1))\" && npm run build && evenhub pack app.json dist -o pve-status.ehpk"
+  },
+  "dependencies": {
+    "@evenrealities/even_hub_sdk": "^0.0.16"
+  },
+  "devDependencies": {
+    "@evenrealities/evenhub-cli": "^0.2.0",
+    "@evenrealities/evenhub-simulator": "^0.9.5",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.0"
+  }
+}

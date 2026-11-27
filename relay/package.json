@@ -1,0 +1,21 @@
+{
+  "name": "g2-proxmox-relay",
+  "version": "0.1.0",
+  "description": "Tailnet relay that turns the Proxmox VE API into a small status summary for the Even Realities G2 plugin",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=23.6"
+  },
+  "scripts": {
+    "start": "node src/server.ts",
+    "mock": "MOCK=1 node src/server.ts",
+    "test": "node --test 'test/**/*.test.ts'",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2"
+  }
+}

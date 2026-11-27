@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no" />
+    <title>PVE Status</title>
+    <style>
+      html, body {
+        margin: 0;
+        background: #232323;
+        color: #e5e5e5;
+        font: 15px/1.45 -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+        touch-action: manipulation;
+        -webkit-text-size-adjust: 100%;
+        overscroll-behavior: none;
+      }
+      main { padding: 20px 16px 32px; max-width: 640px; margin: 0 auto; }
+      h1 { font-size: 20px; margin: 0 0 4px; }
+      p { margin: 0 0 16px; color: #a3a3a3; }
+      label { display: block; font-size: 13px; color: #a3a3a3; margin: 12px 0 4px; }
+      input {
+        width: 100%; box-sizing: border-box; padding: 10px 12px; border-radius: 8px;
+        border: 1px solid #3f3f3f; background: #181818; color: inherit; font: inherit;
+      }
+      button {
+        margin-top: 14px; padding: 10px 16px; border-radius: 8px; border: 0;
+        background: #e5e5e5; color: #181818; font: inherit; font-weight: 600;
+      }
+      button.ghost { background: #333; color: #e5e5e5; margin-top: 0; }
+      #status { font-size: 13px; margin: 16px 0 8px; color: #a3a3a3; min-height: 1.4em; }
+      .lens {
+        background: #000; color: #4ade80; border-radius: 10px; padding: 12px;
+        font: 12px/1.35 ui-monospace, SFMono-Regular, Menlo, monospace;
+        white-space: pre; overflow-x: auto; margin: 0;
+      }
+      .pager { display: flex; gap: 8px; margin-top: 8px; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>PVE Status</h1>
+      <p>Proxmox status on your G2, through a relay on your tailnet. Swipe on the glasses to change page, tap to refresh, double-tap to exit.</p>
+
+      <form id="settings" autocomplete="off">
+        <label for="url">Relay URL</label>
+        <input id="url" name="url" type="url" placeholder="https://pve-g2.tail1234.ts.net" inputmode="url" />
+        <label for="token">Relay token</label>
+        <input id="token" name="token" type="password" placeholder="RELAY_TOKEN from the relay's .env" />
+        <button type="submit">Save and refresh</button>
+      </form>
+
+      <div id="status"></div>
+      <pre class="lens" id="mirror" aria-label="What the glasses show"></pre>
+      <div class="pager">
+        <button class="ghost" id="prev" type="button">Prev page</button>
+        <button class="ghost" id="next" type="button">Next page</button>
+      </div>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
