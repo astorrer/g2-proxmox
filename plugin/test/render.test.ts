@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { summarize } from '../../relay/src/summarize.ts'
-import { mockResources, mockTasks } from '../../relay/src/mock.ts'
+import { SCENARIOS, mockResources, mockTasks } from '../../relay/src/mock.ts'
 import type { Summary } from '../../relay/src/types.ts'
 import { CHAR_PX, MAX_COLUMNS, ROWS, bar, duration, renderScreen, viewsFor, wrap, type View } from '../src/render.ts'
 
@@ -25,9 +25,19 @@ test('nodes with many guests split across pages', () => {
   assert.equal(last.columns[0].lines.length, 3) // title row + 2 remaining guests
 })
 
-test('every screen fits the container limits, the rows and the column widths, in ASCII', () => {
+const scenarioScreens = Object.entries(SCENARIOS).flatMap(([name, sc]) => {
+  try {
+    const { resources, tasks } = sc.build(now.getTime())
+    return screens(summarize(resources, tasks, { now, source: 'mock' }))
+  } catch {
+    return [] // unreachable / flaky: covered by the error screen below
+  }
+})
+
+test('every screen in every scenario fits the container limits, rows and column widths, in ASCII', () => {
   const all = [
-    ...screens(s),
+    ...scenarioScreens,
+    renderScreen({ summary: s, view: { kind: 'overview' }, page: 0, pages: 5, now, error: 'Relay returned HTTP 502: connect ETIMEDOUT 192.168.1.10:8006' }),
     renderScreen({ view: { kind: 'overview' }, page: 0, pages: 1, now, error: 'Network error. Is Tailscale on, and is the relay whitelisted?' }),
   ]
   for (const sc of all) {
@@ -67,6 +77,22 @@ test('helpers', () => {
   assert.equal(bar(0.5), '[###---]')
   assert.equal(bar(2), '[######]')
   assert.equal(duration(90), '1m')
+  assert.equal(duration(42.7), '42s')
   assert.equal(duration(3 * 86400), '3d')
   assert.deepEqual(wrap('a b c', 3 * CHAR_PX + 1), ['a b', 'c'])
+})
+
+test('scenario big pages pve1 into 4 screens; node-down shows pve3 offline', () => {
+  const big = SCENARIOS.big.build(now.getTime())
+  const views = viewsFor(summarize(big.resources, big.tasks, { now }))
+  assert.equal(views.filter(v => v.kind === 'node' && v.name === 'pve1').length, 4) // 24 guests / 7 rows
+
+  const down = SCENARIOS['node-down'].build(now.getTime())
+  const ds = summarize(down.resources, down.tasks, { now })
+  const [ov] = screens(ds)
+  assert.equal(ov.headerLeft, '2/3 nodes   6/9 guests up')
+  assert.equal(ov.columns[1].lines[3], 'OFFLINE')
+  const pve3 = renderScreen({ summary: ds, view: { kind: 'node', name: 'pve3', part: 0 }, page: 4, pages: 5, now })
+  assert.match(pve3.headerLeft, /^pve3 +OFFLINE$/)
+  assert.deepEqual(pve3.columns[5].lines.slice(1), ['unknown', 'unknown'])
 })

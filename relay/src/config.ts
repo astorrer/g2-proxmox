@@ -4,6 +4,8 @@ export interface RelayConfig {
   host: string
   port: number
   mock: boolean
+  mockScenario: string
+  mockCycleSec: number
   relayToken?: string
   allowedOrigins: string[] // ["*"] allows any origin
   cacheMs: number
@@ -18,6 +20,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): RelayConfig {
     host: env.HOST ?? '127.0.0.1',
     port: Number(env.PORT ?? 8787),
     mock,
+    mockScenario: env.MOCK_SCENARIO || 'homelab',
+    mockCycleSec: Number(env.MOCK_CYCLE_SEC ?? 30),
     relayToken: env.RELAY_TOKEN || undefined,
     allowedOrigins: (env.ALLOWED_ORIGINS ?? '*').split(',').map(s => s.trim()).filter(Boolean),
     cacheMs: Number(env.CACHE_MS ?? 5000),

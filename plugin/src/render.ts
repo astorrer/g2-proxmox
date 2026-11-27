@@ -58,6 +58,7 @@ export function bar(f: number, width = 6): string {
 
 export function duration(sec: number): string {
   if (sec <= 0) return '-'
+  if (sec < 60) return `${Math.floor(sec)}s`
   if (sec < 3600) return `${Math.floor(sec / 60)}m`
   if (sec < 86400) return `${Math.floor(sec / 3600)}h`
   return `${Math.floor(sec / 86400)}d`

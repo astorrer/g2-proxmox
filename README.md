@@ -41,6 +41,32 @@ cd plugin && npm run simulate
 
 You can also open http://localhost:5173 in a browser. The page shows a text preview of the glasses screen, with Prev and Next buttons.
 
+### Mock scenarios
+
+The mock relay can play out situations you'd rather not create on a real cluster. Choose one at startup with `MOCK_SCENARIO=<name> npm run mock`, or switch while it runs:
+
+```sh
+curl http://127.0.0.1:8787/mock/scenario              # list scenarios and show the current one
+curl -X PUT http://127.0.0.1:8787/mock/scenario/node-down
+```
+
+Then tap the glasses (or simulator) to refresh.
+
+| Scenario | What it shows |
+|---|---|
+| `homelab` (default) | A pool at 91% full, a failed backup, and a backup in progress |
+| `healthy` | Everything fine, no alerts |
+| `node-down` | pve3 offline, and its guests and storage unknown |
+| `guest-crash` | A container that won't start, plus an HA error |
+| `backup-running` | Nightly backup: guests locked, CPU elevated |
+| `overloaded` | CPU and RAM pegged, storage nearly full |
+| `big` | A node with 24 guests and long names (tests paging and clipping) |
+| `unreachable` | Proxmox not responding: the relay returns 502, and the glasses show stale data |
+| `flaky` | One request in three fails (tests recovery) |
+| `cycle` | Rotates through the scenarios every `MOCK_CYCLE_SEC` (default 30) |
+
+The scenario routes exist only in mock mode. The plugin tests also render every scenario and check that every screen fits the display.
+
 ## Setup with a real Proxmox
 
 ### 1. Read-only API token

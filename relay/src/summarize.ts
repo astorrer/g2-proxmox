@@ -127,7 +127,16 @@ export function summarize(
     alerts.push({ level: 'warn', text: `Failed ${what} on ${task.node}` })
   }
 
-  alerts.sort((a, b) => Number(b.level === 'crit') - Number(a.level === 'crit'))
+  // Repeated identical alerts (e.g. a guest failing to start over and over) collapse to one line.
+  const counts = new Map<string, { alert: Alert; n: number }>()
+  for (const a of alerts) {
+    const key = `${a.level}|${a.text}`
+    const hit = counts.get(key)
+    if (hit) hit.n++
+    else counts.set(key, { alert: a, n: 1 })
+  }
+  const merged = [...counts.values()].map(({ alert, n }) => (n > 1 ? { ...alert, text: `${alert.text} (x${n})` } : alert))
+  merged.sort((a, b) => Number(b.level === 'crit') - Number(a.level === 'crit'))
 
   const list = [...nodes.values()].sort((a, b) => a.name.localeCompare(b.name))
   const guests = list.flatMap(n => n.guests)
@@ -142,6 +151,6 @@ export function summarize(
       guests: guests.length,
     },
     nodes: list,
-    alerts,
+    alerts: merged,
   }
 }

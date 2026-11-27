@@ -2,14 +2,37 @@ import http from 'node:http'
 import { timingSafeEqual } from 'node:crypto'
 import { loadConfig, type RelayConfig } from './config.ts'
 import { ProxmoxClient } from './proxmox.ts'
-import { mockResources, mockTasks } from './mock.ts'
+import { SCENARIOS, resolveScenario, scenarioNames } from './mock.ts'
 import { summarize } from './summarize.ts'
 import type { Summary } from './types.ts'
 
-export function createSummarySource(cfg: RelayConfig): () => Promise<Summary> {
-  if (cfg.mock) {
-    return async () => summarize(mockResources(), mockTasks(), { source: 'mock' })
+export interface MockControl {
+  current(): string
+  set(name: string): void
+}
+
+export function createMockSource(cfg: RelayConfig): { source: () => Promise<Summary>; control: MockControl } {
+  let selected = cfg.mockScenario
+  resolveScenario(selected, Date.now()) // fail fast on a typo
+  return {
+    source: async () => {
+      const now = Date.now()
+      const { name, scenario } = resolveScenario(selected, now, cfg.mockCycleSec)
+      const { resources, tasks } = scenario.build(now)
+      return { ...summarize(resources, tasks, { source: 'mock', now: new Date(now) }), scenario: name }
+    },
+    control: {
+      current: () => selected,
+      set(name) {
+        resolveScenario(name, Date.now())
+        selected = name
+      },
+    },
   }
+}
+
+export function createSummarySource(cfg: RelayConfig): () => Promise<Summary> {
+  if (cfg.mock) return createMockSource(cfg).source
   const pve = new ProxmoxClient(cfg.proxmox!)
   return async () => {
     const [resources, tasks] = await Promise.all([
@@ -21,16 +44,32 @@ export function createSummarySource(cfg: RelayConfig): () => Promise<Summary> {
   }
 }
 
-function cached<T>(fn: () => Promise<T>, ttlMs: number): () => Promise<T> {
+function cached<T>(fn: () => Promise<T>, ttlMs: number) {
   let value: { at: number; data: T } | undefined
   let inflight: Promise<T> | undefined
-  return async () => {
+  let generation = 0
+  const get = async () => {
     if (value && Date.now() - value.at < ttlMs) return value.data
-    inflight ??= fn()
-      .then(data => ((value = { at: Date.now(), data }), data))
-      .finally(() => (inflight = undefined))
+    if (!inflight) {
+      const gen = generation
+      inflight = fn()
+        .then(data => {
+          if (gen === generation) value = { at: Date.now(), data }
+          return data
+        })
+        .finally(() => {
+          if (gen === generation) inflight = undefined
+        })
+    }
     return inflight
   }
+  // Drop the cached value, and stop an in-flight fetch from writing a stale one back.
+  const clear = () => {
+    generation++
+    value = undefined
+    inflight = undefined
+  }
+  return Object.assign(get, { clear })
 }
 
 function tokenOk(header: string | undefined, expected: string): boolean {
@@ -39,7 +78,17 @@ function tokenOk(header: string | undefined, expected: string): boolean {
   return got.length === want.length && timingSafeEqual(got, want)
 }
 
-export function createServer(cfg: RelayConfig, getSummary = createSummarySource(cfg)) {
+export function createServer(cfg: RelayConfig, getSummary?: () => Promise<Summary>) {
+  let mock: MockControl | undefined
+  if (!getSummary) {
+    if (cfg.mock) {
+      const m = createMockSource(cfg)
+      getSummary = m.source
+      mock = m.control
+    } else {
+      getSummary = createSummarySource(cfg)
+    }
+  }
   const summary = cached(getSummary, cfg.cacheMs)
 
   return http.createServer(async (req, res) => {
@@ -51,7 +100,7 @@ export function createServer(cfg: RelayConfig, getSummary = createSummarySource(
       res.setHeader('Vary', 'Origin')
     }
     res.setHeader('Access-Control-Allow-Headers', 'Authorization')
-    res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS')
+    res.setHeader('Access-Control-Allow-Methods', 'GET, PUT, OPTIONS')
     res.setHeader('Access-Control-Max-Age', '600')
 
     const send = (status: number, body: unknown) => {
@@ -82,6 +131,24 @@ export function createServer(cfg: RelayConfig, getSummary = createSummarySource(
       }
       return
     }
+    if (mock && path === '/mock/scenario' && req.method === 'GET') {
+      const scenarios = Object.fromEntries(Object.entries(SCENARIOS).map(([k, v]) => [k, v.description]))
+      send(200, { current: mock.current(), scenarios: { ...scenarios, cycle: `Rotate through scenarios every ${cfg.mockCycleSec}s` } })
+      return
+    }
+    const m = path.match(/^\/mock\/scenario\/([a-z0-9-]+)$/)
+    if (mock && m && req.method === 'PUT') {
+      try {
+        mock.set(m[1])
+      } catch (e) {
+        send(400, { error: 'unknown_scenario', message: (e as Error).message, scenarios: scenarioNames() })
+        return
+      }
+      summary.clear()
+      console.log(`[relay] mock scenario -> ${m[1]}`)
+      send(200, { current: m[1] })
+      return
+    }
     send(404, { error: 'not_found' })
   })
 }
@@ -90,8 +157,9 @@ if (import.meta.main) {
   const cfg = loadConfig()
   const server = createServer(cfg)
   server.listen(cfg.port, cfg.host, () => {
-    const target = cfg.mock ? 'mock data' : cfg.proxmox!.url
+    const target = cfg.mock ? `mock data (scenario: ${cfg.mockScenario})` : cfg.proxmox!.url
     console.log(`[relay] listening on http://${cfg.host}:${cfg.port} -> ${target}`)
+    if (cfg.mock) console.log(`[relay] switch scenarios: curl -X PUT http://${cfg.host}:${cfg.port}/mock/scenario/<name>  (${scenarioNames().join(', ')})`)
     if (!cfg.relayToken) console.log('[relay] RELAY_TOKEN not set: any client that can reach this port can read status')
   })
   const stop = () => server.close(() => process.exit(0))

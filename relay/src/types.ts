@@ -36,6 +36,7 @@ export interface NodeSummary {
 export interface Summary {
   version: 1
   source: 'proxmox' | 'mock'
+  scenario?: string // mock mode only
   fetchedAt: string // ISO timestamp
   totals: {
     nodesOnline: number

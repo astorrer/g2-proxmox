@@ -113,7 +113,7 @@ async function refresh() {
   } catch (e) {
     state.error = (e as Error).message
   }
-  setStatus(state.error ? `Error: ${state.error}` : `Updated ${new Date().toLocaleTimeString()} (${state.summary?.source})`)
+  setStatus(state.error ? `Error: ${state.error}` : `Updated ${new Date().toLocaleTimeString()} (${state.summary?.scenario ? `mock: ${state.summary.scenario}` : state.summary?.source})`)
   await paint()
 }
 
