@@ -86,7 +86,7 @@ Save the token secret it prints. `PVEAuditor` can read status but can't change a
 
 ### 2. Relay
 
-Run the relay on any always-on machine on your tailnet. An unprivileged LXC on Proxmox is a good choice.
+Run the relay on any always-on machine on your tailnet: the Proxmox host itself, an LXC, or another server. See [Where to run the relay](#where-to-run-the-relay) for the trade-offs. To try it by hand:
 
 ```sh
 cd relay
@@ -96,16 +96,58 @@ node --env-file=.env src/server.ts
 
 Generate `RELAY_TOKEN` with `openssl rand -hex 24`. The plugin sends it as a bearer token, so a device on your tailnet that doesn't know it can't read your status.
 
-For TLS to Proxmox, copy `/etc/pve/pve-root-ca.pem` from a node and set `PVE_CA_FILE`. `PVE_INSECURE_TLS=1` also works, but it skips certificate verification.
+For TLS to Proxmox: if the node has a real certificate (for example from Let's Encrypt via the ACME tab), set `PVE_URL` to the name on that certificate. Otherwise copy `/etc/pve/pve-root-ca.pem` from a node and set `PVE_CA_FILE`. `PVE_INSECURE_TLS=1` also works, but it skips certificate verification.
 
-Expose the relay on your tailnet with HTTPS:
+#### Running the relay as a service
+
+On a Debian-based machine (including the Proxmox host), as root:
+
+```sh
+git clone https://github.com/astorrer/g2-proxmox /opt/g2-proxmox
+sh /opt/g2-proxmox/relay/deploy/install.sh    # first run creates /etc/g2-proxmox-relay.env
+nano /etc/g2-proxmox-relay.env                # fill it in
+sh /opt/g2-proxmox/relay/deploy/install.sh    # installs and starts the service
+```
+
+The script installs Node from the official tarball (checksum verified, no apt repositories) into `/opt` if Node 23.6+ isn't already there, and installs [`g2-proxmox-relay.service`](relay/deploy/g2-proxmox-relay.service). The service runs as a throwaway unprivileged user in a tight systemd sandbox (`systemd-analyze security` rates it 1.5, "OK"). systemd reads the config file as root and passes the values in, so the service never reads the secrets file itself.
+
+Then expose the relay on your tailnet with HTTPS:
 
 ```sh
 tailscale serve --bg 8787
 # now at https://<machine>.<tailnet>.ts.net
 ```
 
-To run the relay as a service, see `relay/deploy/g2-proxmox-relay.service`.
+`tailscale serve` only answers on the machine's `*.ts.net` name, so on a Proxmox host the web UI on port 8006 is unaffected. If you already serve something on that machine, use another port: `tailscale serve --bg --https=8443 8787`.
+
+To update: `git -C /opt/g2-proxmox pull && sh /opt/g2-proxmox/relay/deploy/install.sh`.
+
+To uninstall:
+
+```sh
+tailscale serve --https=443 off
+systemctl disable --now g2-proxmox-relay
+rm /etc/systemd/system/g2-proxmox-relay.service /etc/g2-proxmox-relay.env /usr/local/bin/node
+rm -rf /opt/g2-proxmox /opt/node /opt/node-v*
+```
+
+#### Where to run the relay
+
+| | Proxmox host | LXC on Proxmox |
+|---|---|---|
+| Setup | Tailscale is often already on the host | Create a container, install Tailscale in it |
+| If the relay were compromised | The attacker is a sandboxed, unprivileged user on the hypervisor | The attacker is inside a container |
+| Host changes | Node in `/opt`, one systemd unit | None |
+
+Running on the host is reasonable for a homelab:
+
+- The relay listens only on `127.0.0.1`, so it's reachable only through `tailscale serve`, and only from your tailnet.
+- Every request needs `RELAY_TOKEN`.
+- It has no npm dependencies.
+- Its Proxmox token is read-only (`PVEAuditor`).
+- It runs in the systemd sandbox above.
+
+An LXC keeps the hypervisor clean, as Proxmox recommends, and limits the damage if something goes wrong.
 
 ### 3. Plugin
 
