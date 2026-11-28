@@ -54,10 +54,12 @@ const CHECK = `
         s.totals.guestsRunning + "/" + s.totals.guests + " guests running, " + s.alerts.length + " alerts")' ||
     { echo "check: /v1/summary failed"; exit 1; }
 `
+// What's in a deploy directory: its REVISION, "unknown" if it predates them, or "none".
+const rev = dir => `$( [ -d ${dir} ] && { cat ${dir}/REVISION 2>/dev/null || echo unknown; } || echo none)`
 const REVISION = `cat ${R}/REVISION 2>/dev/null || echo unknown`
 
 if (flag('--status')) {
-  await remote(`set -e; echo "deployed: $(${REVISION})"; echo "previous: $(cat ${R}.prev/REVISION 2>/dev/null || echo none)"; ${CHECK}`)
+  await remote(`set -e; echo "deployed: $(${REVISION})"; echo "previous: ${rev(`${R}.prev`)}"; ${CHECK}`)
   process.exit(0)
 }
 
@@ -68,7 +70,7 @@ if (flag('--rollback')) {
     rm -rf ${R}.next; mv ${R} ${R}.next; mv ${R}.prev ${R}; mv ${R}.next ${R}.prev
     sh ${R}/relay/deploy/install.sh
     ${CHECK}
-    echo "Now running $(${REVISION}); $(cat ${R}.prev/REVISION) kept as previous"`)
+    echo "Now running $(${REVISION}); ${rev(`${R}.prev`)} kept as previous"`)
   process.exit(0)
 }
 
