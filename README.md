@@ -164,7 +164,7 @@ npm run pack             # writes pve-status.ehpk
 
 Install it on your glasses using one of these:
 
-- **Private build:** sign in at [hub.evenrealities.com](https://hub.evenrealities.com/login) (this turns on developer mode for your account), run `npx evenhub login`, then `npx evenhub create pve-status.ehpk --name "PVE Status" --tagline "Proxmox status on your glasses"`. Force-quit and reopen the Even app so its developer section appears, then install from *Me → Apps → Private builds*. Private builds are visible only to your account and start from the phone, not the glasses menu. See the [Even Hub docs](https://hub.evenrealities.com/docs/test/private-testing).
+- **Private build:** sign in at [hub.evenrealities.com](https://hub.evenrealities.com/login) (this turns on developer mode for your account), run `npx evenhub login`, then `npx evenhub create pve-status.ehpk --name "PVE Status" --tagline "Proxmox status on your glasses"`. Force-quit and reopen the Even app so its developer section appears, then install from *Me → Apps → Private builds*. Private builds are visible only to your account and start from the phone, not the glasses menu. Set the app icon with `npx evenhub update --icon assets/icon.png` (24×24, only `#F4F4F4` on transparent, in 2×2 blocks). See the [Even Hub docs](https://hub.evenrealities.com/docs/test/private-testing).
 - **Dev sideload:** run `npm run dev`, then `npm run qr`, and scan the code with the Even app in developer mode. Your phone must be able to reach your computer.
 
 Open the app on your phone once. Enter the relay URL and token that `install.sh` printed, then tap **Save**. Keep Tailscale connected on your phone; if it's off, the app shows "Network error". Android's *Always-on VPN* setting for Tailscale helps.
