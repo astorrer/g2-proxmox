@@ -349,6 +349,8 @@ function setStatus(text: string) {
 }
 
 function bindPhoneUi() {
+  const version = document.getElementById('version')
+  if (version) version.textContent = `PVE Status ${__APP_VERSION__}`
   const form = document.getElementById('settings') as HTMLFormElement
   const url = form.elements.namedItem('url') as HTMLInputElement
   const token = form.elements.namedItem('token') as HTMLInputElement

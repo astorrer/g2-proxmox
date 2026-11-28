@@ -24,12 +24,12 @@ test('guest crash: stopped, HA error and failed start alerts', () => {
   assert.deepEqual(texts('healthy', 'guest-crash'), [
     'warn: jellyfin stopped',
     'warn: Alert: HA error: 100 truenas',
-    'warn: Alert: Failed vzstart 101 on pve1',
+    'warn: Alert: Start failed: 101 jellyfin',
   ])
   assert.deepEqual(texts('guest-crash', 'healthy'), [
     'info: jellyfin started',
     'info: Cleared: HA error: 100 truenas',
-    'info: Cleared: Failed vzstart 101 on pve1',
+    'info: Cleared: Start failed: 101 jellyfin',
   ])
 })
 
@@ -54,7 +54,7 @@ test('restart detected when uptime goes backwards; guests added and removed', ()
 test('repeat counts on alerts do not register as a change', () => {
   const a = snap('guest-crash')
   const b = structuredClone(a)
-  assert.ok(a.alerts.includes('Failed vzstart 101 on pve1')) // "(x2)" stripped
+  assert.ok(a.alerts.includes('Start failed: 101 jellyfin')) // "(x2)" stripped
   assert.deepEqual(diff(a, b), [])
 })
 

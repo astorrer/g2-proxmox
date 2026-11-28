@@ -95,7 +95,7 @@ test('long guest lists page with Prev/Next rows, never more than LIST_ROWS', () 
 
 test('alerts and changes pages; Home shows unseen changes', () => {
   const alerts = screen({ kind: 'alerts', page: 0 })
-  assert.deepEqual(alerts.columns![0].lines, ['! local-zfs on pve1 91%', '! Failed vzdump 201 on pve2'])
+  assert.deepEqual(alerts.columns![0].lines, ['! local-zfs on pve1 91%', '! Backup failed: 201 home-assistant'])
 
   assert.deepEqual(screen(HOME, { changes: manyChanges, unseen: 3 }).list!.rows[1].cell, { kind: 'text', text: 'guest-0 stopped   +2 new', tone: 'bright' })
   const old = [{ ...manyChanges[0], at: now.getTime() - 5 * 60_000 }]

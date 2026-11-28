@@ -22,7 +22,7 @@ test('summarize raises alerts for offline nodes, full storage and failed tasks',
   const s = summarize(mockResources(0), mockTasks(0), { now: new Date(0) })
   const texts = s.alerts.map(a => a.text)
   assert.ok(texts.includes('local-zfs on pve1 91%'))
-  assert.ok(texts.includes('Failed vzdump 201 on pve2'))
+  assert.ok(texts.includes('Backup failed: 201 home-assistant'))
   assert.ok(!texts.some(t => t.includes('101'))) // the OK backup is not an alert
 
   const offline: PveResource[] = [{ id: 'node/x', type: 'node', node: 'x', status: 'offline' }]
@@ -104,7 +104,7 @@ test('scenario healthy has no alerts', () => {
 })
 
 test('scenario homelab: full pool and failed backup, running backup is not an alert', () => {
-  assert.deepEqual(alertTexts('homelab'), ['warn: local-zfs on pve1 91%', 'warn: Failed vzdump 201 on pve2'])
+  assert.deepEqual(alertTexts('homelab'), ['warn: local-zfs on pve1 91%', 'warn: Backup failed: 201 home-assistant'])
 })
 
 test('scenario node-down: node offline, its guests not running', () => {
@@ -117,7 +117,7 @@ test('scenario node-down: node offline, its guests not running', () => {
 test('scenario guest-crash: HA error first, then repeated failed starts merged', () => {
   assert.deepEqual(alertTexts('guest-crash'), [
     'crit: HA error: 100 truenas',
-    'warn: Failed vzstart 101 on pve1 (x2)',
+    'warn: Start failed: 101 jellyfin (x2)',
   ])
   const jf = run('guest-crash').nodes[0].guests.find(g => g.vmid === 101)!
   assert.equal(jf.status, 'stopped')
@@ -199,4 +199,14 @@ test('summary lists recent tasks newest first with a simple state, and guest dis
   assert.equal(s.tasks[1].message, 'job errors')
   const jf = s.nodes[0].guests.find(g => g.vmid === 101)!
   assert.ok(jf.disk > 0 && jf.maxdisk > jf.disk && jf.netin > 0)
+})
+
+test('failed tasks read as plain language', async () => {
+  const { taskFailure } = await import('../src/summarize.ts')
+  const names = new Map([['101', 'dev']])
+  assert.equal(taskFailure({ type: 'aptupdate', node: 'pve' }, names), 'Package update failed on pve')
+  assert.equal(taskFailure({ type: 'qmstart', id: '101', node: 'pve' }, names), 'Start failed: 101 dev')
+  assert.equal(taskFailure({ type: 'vzdump', id: '999', node: 'pve' }, names), 'Backup failed: 999')
+  assert.equal(taskFailure({ type: 'download', id: 'debian.iso', node: 'pve' }, names), 'Download failed on pve')
+  assert.equal(taskFailure({ type: 'somethingnew', node: 'pve' }, names), 'somethingnew failed on pve')
 })

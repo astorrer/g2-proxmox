@@ -12,7 +12,8 @@
     "start": "node src/server.ts",
     "mock": "MOCK=1 node src/server.ts",
     "test": "node --test 'test/**/*.test.ts'",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "deploy": "node scripts/deploy.mjs"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

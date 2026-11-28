@@ -12,7 +12,8 @@
     "simulate": "evenhub-simulator http://localhost:5173",
     "qr": "evenhub qr --port 5173",
     "pack": "node scripts/pack.mjs",
-    "check-urls": "node scripts/check-urls.mjs app.json dist"
+    "check-urls": "node scripts/check-urls.mjs app.json dist",
+    "release": "node scripts/release.mjs"
   },
   "dependencies": {
     "@evenrealities/even_hub_sdk": "^0.0.16",

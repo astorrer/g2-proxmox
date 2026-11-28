@@ -1,19 +1,27 @@
 #!/bin/sh
-# Installs the relay as a systemd service on a Debian-based host: a Proxmox
-# host, an LXC, or any always-on machine. Run as root from the repo checkout
-# at /opt/g2-proxmox:
+# Installs the relay as a systemd service. Run as root from the repo at
+# /opt/g2-proxmox:
 #
-#   sh /opt/g2-proxmox/relay/deploy/install.sh
+#   sh /opt/g2-proxmox/relay/deploy/install.sh          install or update
+#   sh /opt/g2-proxmox/relay/deploy/install.sh --show   print the phone settings again
 #
-# What it does, and nothing else:
+# On a Proxmox host, the first run sets everything up:
+#   - creates a read-only Proxmox user and API token (g2glance@pve!glasses,
+#     role PVEAuditor),
+#   - generates the relay token and writes /etc/g2-proxmox-relay.env (mode 600),
+#   - exposes the relay on your tailnet with `tailscale serve`, if Tailscale
+#     is installed and port 443 is free,
+#   - prints the relay URL and token to enter on your phone.
+# On any other Debian-based machine, the first run creates the config file
+# from .env.example and stops so you can fill it in.
+#
+# Every run:
 #   - Node: if no node 23.6+ is on PATH, downloads the official tarball,
 #     checks its SHA-256 against nodejs.org's SHASUMS256.txt, unpacks it to
 #     /opt/node-vX and links /usr/local/bin/node. No apt repositories.
-#   - Config: creates /etc/g2-proxmox-relay.env (mode 600) from .env.example
-#     if missing, then stops so you can fill it in.
-#   - Service: installs and starts g2-proxmox-relay.service.
+#   - Service: installs and (re)starts g2-proxmox-relay.service.
 #
-# Safe to re-run; it also updates the unit after a git pull.
+# An existing config file is never changed, so re-running is safe.
 # Uninstall: see README.
 set -eu
 
@@ -21,9 +29,45 @@ NODE_VERSION=26.13.1
 REPO=/opt/g2-proxmox
 ENV_FILE=/etc/g2-proxmox-relay.env
 UNIT=/etc/systemd/system/g2-proxmox-relay.service
+PVE_USER=g2glance@pve
+TOKEN_NAME=glasses
 
 [ "$(id -u)" = 0 ] || { echo "Run as root." >&2; exit 1; }
 [ -f "$REPO/relay/src/server.ts" ] || { echo "Expected the repo at $REPO." >&2; exit 1; }
+
+env_value() { sed -n "s/^$1=//p" "$ENV_FILE" | tail -n 1; }
+port() { p=$(env_value PORT); echo "${p:-8787}"; }
+
+# The https://<name>.ts.net URL that `tailscale serve` proxies to the relay, if any.
+relay_url() {
+  command -v tailscale >/dev/null 2>&1 || return 0
+  tailscale serve status --json 2>/dev/null | node -e '
+    let cfg = {}
+    try { cfg = JSON.parse(require("fs").readFileSync(0, "utf8") || "{}") } catch {}
+    for (const [host, web] of Object.entries(cfg.Web ?? {})) {
+      const target = web.Handlers?.["/"]?.Proxy ?? ""
+      if (/^http:\/\/(127\.0\.0\.1|localhost):/.test(target) && target.endsWith(":" + process.argv[1])) {
+        console.log("https://" + host.replace(/:443$/, ""))
+        break
+      }
+    }' "$(port)" || true
+}
+
+show() {
+  url=$(relay_url)
+  echo
+  echo "Enter these in the PVE Status app on your phone:"
+  echo "  Relay URL:  ${url:-(not exposed yet; see above)}"
+  echo "  Token:      $(env_value RELAY_TOKEN)"
+}
+
+if [ "${1:-}" = "--show" ]; then
+  [ -f "$ENV_FILE" ] || { echo "No $ENV_FILE yet; run without --show first." >&2; exit 1; }
+  show
+  exit 0
+fi
+
+# ---------- Node ----------
 
 node_ok() {
   command -v node >/dev/null 2>&1 &&
@@ -52,23 +96,110 @@ else
   echo "Installed node $(/usr/local/bin/node --version) in /opt/$name"
 fi
 
+# ---------- Config ----------
+
+json_has() { # json_has <field> <value>: does stdin (a JSON array) have an entry with field == value?
+  node -e '
+    const rows = JSON.parse(require("fs").readFileSync(0, "utf8") || "[]")
+    process.exit(rows.some(r => r[process.argv[1]] === process.argv[2]) ? 0 : 1)' "$1" "$2"
+}
+
+setup_on_pve_host() {
+  echo "Proxmox host detected: creating a read-only API token"
+  if ! pveum user list --output-format json | json_has userid "$PVE_USER"; then
+    pveum user add "$PVE_USER" --comment "G2 glasses status (read-only)"
+  fi
+  pveum acl modify / --users "$PVE_USER" --roles PVEAuditor
+  if pveum user token list "$PVE_USER" --output-format json | json_has tokenid "$TOKEN_NAME"; then
+    # Its secret can't be read back, so replace it.
+    echo "Replacing the existing token $PVE_USER!$TOKEN_NAME"
+    pveum user token remove "$PVE_USER" "$TOKEN_NAME"
+  fi
+  secret=$(pveum user token add "$PVE_USER" "$TOKEN_NAME" --privsep 0 --comment "G2 glasses relay" --output-format json |
+    node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(0, "utf8")).value)')
+  relay_token=$(node -e 'process.stdout.write(require("crypto").randomBytes(24).toString("hex"))')
+  (
+    umask 077
+    cat > "$ENV_FILE" <<EOF
+# Written by install.sh. See relay/.env.example for every option.
+HOST=127.0.0.1
+PORT=8787
+RELAY_TOKEN=$relay_token
+# The relay calls the API on this host. Proxmox's certificate is issued for
+# the host name, not 127.0.0.1, and this traffic never leaves the machine,
+# so certificate checks are skipped for it.
+PVE_URL=https://127.0.0.1:8006
+PVE_TOKEN_ID=$PVE_USER!$TOKEN_NAME
+PVE_TOKEN_SECRET=$secret
+PVE_INSECURE_TLS=1
+ALLOWED_ORIGINS=*
+CACHE_MS=5000
+EOF
+  )
+  echo "Wrote $ENV_FILE"
+}
+
+setup_tailscale() {
+  if ! command -v tailscale >/dev/null 2>&1; then
+    echo "Tailscale isn't installed. Install it (https://tailscale.com/download), then run:"
+    echo "  tailscale serve --bg $(port)"
+    return 0
+  fi
+  [ -n "$(relay_url)" ] && return 0
+  if tailscale serve status --json 2>/dev/null | grep -q '"443"'; then
+    echo "Port 443 is already served by tailscale on this machine. Expose the relay on another port:"
+    echo "  tailscale serve --bg --https=8443 $(port)"
+    return 0
+  fi
+  echo "Exposing the relay on your tailnet: tailscale serve --bg $(port)"
+  timeout 60 tailscale serve --bg "$(port)" ||
+    echo "tailscale serve failed. HTTPS may need enabling for your tailnet: https://tailscale.com/kb/1153/enabling-https"
+}
+
+first_run=no
 if [ ! -f "$ENV_FILE" ]; then
-  install -m 600 -o root -g root "$REPO/relay/.env.example" "$ENV_FILE"
-  echo
-  echo "Created $ENV_FILE. Fill in PVE_URL, PVE_TOKEN_SECRET and RELAY_TOKEN,"
-  echo "then run this script again."
-  exit 0
+  first_run=yes
+  if command -v pveum >/dev/null 2>&1; then
+    setup_on_pve_host
+  else
+    install -m 600 -o root -g root "$REPO/relay/.env.example" "$ENV_FILE"
+    echo
+    echo "Created $ENV_FILE. Fill in PVE_URL, PVE_TOKEN_SECRET and RELAY_TOKEN,"
+    echo "then run this script again."
+    exit 0
+  fi
 fi
 chmod 600 "$ENV_FILE"
+
+# ---------- Service ----------
 
 install -m 644 "$REPO/relay/deploy/g2-proxmox-relay.service" "$UNIT"
 systemctl daemon-reload
 systemctl enable g2-proxmox-relay >/dev/null 2>&1
 systemctl restart g2-proxmox-relay
-sleep 2
-systemctl --no-pager --lines=5 status g2-proxmox-relay || true
 
-port=$(sed -n 's/^PORT=//p' "$ENV_FILE")
-echo
-echo "Check it:  curl -s http://127.0.0.1:${port:-8787}/health"
-echo "Expose it on your tailnet with HTTPS:  tailscale serve --bg ${port:-8787}"
+ok=no
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+  if curl -fsS -m 2 "http://127.0.0.1:$(port)/health" >/dev/null 2>&1; then ok=yes; break; fi
+  sleep 1
+done
+if [ $ok = no ]; then
+  systemctl --no-pager --lines=20 status g2-proxmox-relay || true
+  echo "The relay didn't start. See: journalctl -u g2-proxmox-relay" >&2
+  exit 1
+fi
+echo "Relay running on 127.0.0.1:$(port)"
+
+# Check it can read Proxmox, not just that it's up.
+status=$(curl -s -o /dev/null -w '%{http_code}' -m 15 -H "Authorization: Bearer $(env_value RELAY_TOKEN)" \
+  "http://127.0.0.1:$(port)/v1/summary" || true)
+if [ "$status" = 200 ]; then
+  echo "Relay can read Proxmox"
+else
+  echo "Warning: /v1/summary returned HTTP $status. Check PVE_URL and the token in $ENV_FILE." >&2
+fi
+
+if [ $first_run = yes ]; then
+  setup_tailscale
+  show
+fi

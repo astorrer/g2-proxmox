@@ -74,84 +74,80 @@ The scenario routes exist only in mock mode. The plugin tests also render every 
 
 ## Setup with a real Proxmox
 
-### 1. Read-only API token
+You need two things: the **relay**, running on a machine that's always on, and the **app** on your glasses. The relay has to exist because Proxmox's API doesn't allow browser-style requests (it sends no CORS headers and rejects `OPTIONS`), and the app runs in a web view on your phone. It's also why the Proxmox token never needs to be on your phone.
 
-On a Proxmox node:
+### 1. Relay on the Proxmox host (one command)
+
+On the Proxmox host, as root, with [Tailscale](https://tailscale.com/download) installed and connected:
+
+```sh
+mkdir -p /opt/g2-proxmox && curl -fsSL https://github.com/astorrer/g2-proxmox/archive/refs/heads/main.tar.gz | tar -xz --strip-components=1 -C /opt/g2-proxmox && sh /opt/g2-proxmox/relay/deploy/install.sh
+```
+
+[`install.sh`](relay/deploy/install.sh) then:
+
+1. installs Node from the official tarball into `/opt` (checksum verified, no apt repositories), if Node 23.6+ isn't already there,
+2. creates a read-only Proxmox user and API token, `g2glance@pve!glasses` with the `PVEAuditor` role,
+3. generates the relay token and writes `/etc/g2-proxmox-relay.env`, readable only by root,
+4. installs and starts [`g2-proxmox-relay.service`](relay/deploy/g2-proxmox-relay.service) and checks it can read Proxmox,
+5. exposes the relay on your tailnet with `tailscale serve --bg 8787` (if port 443 is already served there, it tells you how to use another port instead),
+6. prints the **relay URL** and **token** to enter in the app.
+
+To see the URL and token again: `sh /opt/g2-proxmox/relay/deploy/install.sh --show`.
+
+Re-running the script is safe: it never changes an existing config file. The relay calls the API on the same host at `https://127.0.0.1:8006`. Proxmox's certificate is issued for the host name, so certificate checks are skipped for that address only; the traffic never leaves the machine.
+
+`tailscale serve` only answers on the machine's `*.ts.net` name, so the Proxmox web UI on port 8006 is unaffected.
+
+#### Where to run the relay
+
+| | Proxmox host | LXC or another machine |
+|---|---|---|
+| Setup | One command, above | Create a container, install Tailscale, fill in the config by hand |
+| If the relay were compromised | The attacker is a sandboxed, unprivileged user on the hypervisor | The attacker is inside a container |
+| Host changes | Node in `/opt`, one systemd unit, one read-only Proxmox user | None |
+
+Running on the host is reasonable for a homelab:
+
+- The relay listens only on `127.0.0.1`, so it's reachable only through `tailscale serve`, and only from your tailnet.
+- Every request needs the relay token.
+- It has no npm dependencies.
+- Its Proxmox token is read-only (`PVEAuditor`).
+- It runs as a throwaway unprivileged user in a tight systemd sandbox (`systemd-analyze security` rates it 1.5, "OK"). systemd reads the config file as root and passes the values in, so the service never reads the secrets file itself.
+
+An LXC keeps the hypervisor clean, as Proxmox recommends, and limits the damage if something goes wrong.
+
+#### On an LXC or another machine
+
+Create the read-only token on a Proxmox node (one command per line):
 
 ```sh
 pveum user add g2glance@pve --comment "G2 glasses status (read-only)"
+```
+```sh
 pveum acl modify / --users g2glance@pve --roles PVEAuditor
+```
+```sh
 pveum user token add g2glance@pve glasses --privsep 0
 ```
 
-Save the token secret it prints. `PVEAuditor` can read status but can't change anything.
+Then, on the Debian-based machine that will run the relay, as root, fetch the code into `/opt/g2-proxmox` as above and run `install.sh`. Off a Proxmox host, its first run creates `/etc/g2-proxmox-relay.env` from [`.env.example`](relay/.env.example) and stops. Fill in `PVE_URL`, `PVE_TOKEN_SECRET` and `RELAY_TOKEN` (generate it with `openssl rand -hex 24`), run `install.sh` again, then `tailscale serve --bg 8787`.
 
-### 2. Relay
+For TLS to Proxmox from another machine: if the node has a real certificate (for example from Let's Encrypt via the ACME tab), set `PVE_URL` to the name on that certificate. Otherwise copy `/etc/pve/pve-root-ca.pem` from a node and set `PVE_CA_FILE`. `PVE_INSECURE_TLS=1` also works, but it skips certificate verification.
 
-Run the relay on any always-on machine on your tailnet: the Proxmox host itself, an LXC, or another server. See [Where to run the relay](#where-to-run-the-relay) for the trade-offs. To try it by hand:
+To try the relay by hand instead: `cd relay && cp .env.example .env`, fill it in, and run `node --env-file=.env src/server.ts`.
 
-```sh
-cd relay
-cp .env.example .env    # fill in PVE_URL, PVE_TOKEN_ID, PVE_TOKEN_SECRET, RELAY_TOKEN
-node --env-file=.env src/server.ts
-```
-
-Generate `RELAY_TOKEN` with `openssl rand -hex 24`. The plugin sends it as a bearer token, so a device on your tailnet that doesn't know it can't read your status.
-
-For TLS to Proxmox: if the node has a real certificate (for example from Let's Encrypt via the ACME tab), set `PVE_URL` to the name on that certificate. Otherwise copy `/etc/pve/pve-root-ca.pem` from a node and set `PVE_CA_FILE`. `PVE_INSECURE_TLS=1` also works, but it skips certificate verification.
-
-#### Running the relay as a service
-
-On a Debian-based machine (including the Proxmox host), as root:
-
-```sh
-git clone https://github.com/astorrer/g2-proxmox /opt/g2-proxmox
-sh /opt/g2-proxmox/relay/deploy/install.sh    # first run creates /etc/g2-proxmox-relay.env
-nano /etc/g2-proxmox-relay.env                # fill it in
-sh /opt/g2-proxmox/relay/deploy/install.sh    # installs and starts the service
-```
-
-The script installs Node from the official tarball (checksum verified, no apt repositories) into `/opt` if Node 23.6+ isn't already there, and installs [`g2-proxmox-relay.service`](relay/deploy/g2-proxmox-relay.service). The service runs as a throwaway unprivileged user in a tight systemd sandbox (`systemd-analyze security` rates it 1.5, "OK"). systemd reads the config file as root and passes the values in, so the service never reads the secrets file itself.
-
-Then expose the relay on your tailnet with HTTPS:
-
-```sh
-tailscale serve --bg 8787
-# now at https://<machine>.<tailnet>.ts.net
-```
-
-`tailscale serve` only answers on the machine's `*.ts.net` name, so on a Proxmox host the web UI on port 8006 is unaffected. If you already serve something on that machine, use another port: `tailscale serve --bg --https=8443 8787`.
-
-To update: `git -C /opt/g2-proxmox pull && sh /opt/g2-proxmox/relay/deploy/install.sh`.
-
-To uninstall:
+#### Uninstall
 
 ```sh
 tailscale serve --https=443 off
 systemctl disable --now g2-proxmox-relay
 rm /etc/systemd/system/g2-proxmox-relay.service /etc/g2-proxmox-relay.env /usr/local/bin/node
-rm -rf /opt/g2-proxmox /opt/node /opt/node-v*
+rm -rf /opt/g2-proxmox /opt/g2-proxmox.prev /opt/node /opt/node-v*
+pveum user delete g2glance@pve    # removes the read-only user and its token
 ```
 
-#### Where to run the relay
-
-| | Proxmox host | LXC on Proxmox |
-|---|---|---|
-| Setup | Tailscale is often already on the host | Create a container, install Tailscale in it |
-| If the relay were compromised | The attacker is a sandboxed, unprivileged user on the hypervisor | The attacker is inside a container |
-| Host changes | Node in `/opt`, one systemd unit | None |
-
-Running on the host is reasonable for a homelab:
-
-- The relay listens only on `127.0.0.1`, so it's reachable only through `tailscale serve`, and only from your tailnet.
-- Every request needs `RELAY_TOKEN`.
-- It has no npm dependencies.
-- Its Proxmox token is read-only (`PVEAuditor`).
-- It runs in the systemd sandbox above.
-
-An LXC keeps the hypervisor clean, as Proxmox recommends, and limits the damage if something goes wrong.
-
-### 3. Plugin
+### 2. App
 
 The package is the same for everyone. Its `app.json` allows any Tailscale HTTPS name (`https://*.ts.net`), and you enter your relay's URL and token on the phone. Nothing about your setup is built in.
 
@@ -168,12 +164,37 @@ npm run pack             # writes pve-status.ehpk
 
 Install it on your glasses using one of these:
 
-- **Private build:** run `npx evenhub login`, then `npx evenhub create pve-status.ehpk --name "PVE Status" --tagline "Proxmox status on your glasses"`, and install it from *Me → Apps → Private builds* in the Even app. Private builds are visible only to your account. For later versions, bump `version` in `app.json` and run `npx evenhub upload pve-status.ehpk -m "<changes>"`. See the [Even Hub docs](https://hub.evenrealities.com/docs/test/private-testing).
+- **Private build:** sign in at [hub.evenrealities.com](https://hub.evenrealities.com/login) (this turns on developer mode for your account), run `npx evenhub login`, then `npx evenhub create pve-status.ehpk --name "PVE Status" --tagline "Proxmox status on your glasses"`. Force-quit and reopen the Even app so its developer section appears, then install from *Me → Apps → Private builds*. Private builds are visible only to your account and start from the phone, not the glasses menu. See the [Even Hub docs](https://hub.evenrealities.com/docs/test/private-testing).
 - **Dev sideload:** run `npm run dev`, then `npm run qr`, and scan the code with the Even app in developer mode. Your phone must be able to reach your computer.
 
-Open the app on your phone once. Enter the relay URL (for example `https://pve.<tailnet>.ts.net`) and `RELAY_TOKEN`, then tap **Save**. Keep Tailscale connected on your phone.
+Open the app on your phone once. Enter the relay URL and token that `install.sh` printed, then tap **Save**. Keep Tailscale connected on your phone; if it's off, the app shows "Network error". Android's *Always-on VPN* setting for Tailscale helps.
 
 > Even's [networking docs](https://hub.evenrealities.com/docs/build/networking) say whitelist wildcards aren't supported, but `https://*.ts.net` works in practice. The [T3 Code G2 app](https://github.com/xrehpicx/t3-g2) uses it and is published on the store.
+
+## Updating
+
+The relay and the app update independently. The relay's responses carry a format version, and relay changes stay backward compatible, so either can be updated first.
+
+**Relay**, from your workstation over SSH. Set `DEPLOY_HOST=root@your-pve` in `relay/.env` once, then:
+
+```sh
+cd relay
+npm run deploy                 # deploy the committed HEAD
+npm run deploy -- --status     # what's deployed, and a live check
+npm run deploy -- --rollback   # back to the previous deploy
+```
+
+Only committed code is sent. The server needs nothing but SSH: the previous version is kept in `/opt/g2-proxmox.prev`, `install.sh` restarts the service, and if the new version fails its health and Proxmox checks, the previous one is restored automatically. Without SSH access, update on the server by fetching the code again (the `curl ... | tar` line above) and re-running `install.sh`.
+
+**App**, to Even Hub as a new Private build:
+
+```sh
+cd plugin
+npm run release -- patch -m "What changed"     # or minor, major, or 1.2.3
+git push --follow-tags
+```
+
+`release` bumps the version in `app.json` (and `package.json`), runs the tests, builds and packs with the URL check, uploads with `evenhub upload`, then commits and tags `plugin-vX.Y.Z`. If anything fails before the upload, the version bump is undone. Then install the update on your phone from *Me → Apps → Private builds*. The phone page shows the installed version.
 
 ## Development
 

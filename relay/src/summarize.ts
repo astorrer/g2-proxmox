@@ -51,6 +51,48 @@ export const DEFAULT_THRESHOLDS: Thresholds = {
 
 const MAX_TASKS = 50
 
+// Plain names for Proxmox task types, used in alerts. Unknown types are
+// shown as-is.
+const TASK_NAMES: Record<string, string> = {
+  vzdump: 'Backup',
+  aptupdate: 'Package update',
+  qmstart: 'Start', vzstart: 'Start',
+  qmstop: 'Stop', vzstop: 'Stop',
+  qmshutdown: 'Shutdown', vzshutdown: 'Shutdown',
+  qmreboot: 'Reboot', vzreboot: 'Reboot',
+  qmreset: 'Reset',
+  qmsuspend: 'Suspend', vzsuspend: 'Suspend',
+  qmresume: 'Resume', vzresume: 'Resume',
+  qmigrate: 'Migration', vzmigrate: 'Migration',
+  qmclone: 'Clone', vzclone: 'Clone',
+  qmcreate: 'Create', vzcreate: 'Create',
+  qmrestore: 'Restore', vzrestore: 'Restore',
+  qmdestroy: 'Delete', vzdestroy: 'Delete',
+  qmsnapshot: 'Snapshot', vzsnapshot: 'Snapshot',
+  qmdelsnapshot: 'Snapshot delete', vzdelsnapshot: 'Snapshot delete',
+  qmrollback: 'Rollback', vzrollback: 'Rollback',
+  qmtemplate: 'Template', vztemplate: 'Template',
+  'move-disk': 'Disk move', qmmove: 'Disk move',
+  resize: 'Disk resize',
+  imgcopy: 'Image copy',
+  download: 'Download',
+  startall: 'Start all', stopall: 'Stop all', migrateall: 'Migrate all',
+  srvstart: 'Service start', srvstop: 'Service stop', srvrestart: 'Service restart', srvreload: 'Service reload',
+  zfscreate: 'ZFS create', lvmcreate: 'LVM create', lvmthincreate: 'LVM-thin create', dircreate: 'Directory create',
+  cephcreateosd: 'Ceph OSD create',
+  'ha-manager': 'HA',
+}
+
+// "Backup failed: 201 nextcloud" for a guest, "Package update failed on pve" otherwise.
+export function taskFailure(task: Pick<PveTask, 'type' | 'id' | 'node'>, guestNames: Map<string, string>): string {
+  const what = TASK_NAMES[task.type] ?? task.type
+  if (task.id && /^\d+$/.test(task.id)) {
+    const name = guestNames.get(task.id)
+    return `${what} failed: ${task.id}${name ? ` ${name}` : ''}`
+  }
+  return `${what} failed on ${task.node}`
+}
+
 const pct = (n: number) => `${Math.round(n * 100)}%`
 const ratio = (used = 0, max = 0) => (max > 0 ? used / max : 0)
 
@@ -143,11 +185,12 @@ export function summarize(
       start: task.starttime,
       ...(task.endtime ? { end: task.endtime } : {}),
     }))
+  const guestNames = new Map<string, string>()
+  for (const r of resources) if (r.vmid !== undefined && r.name) guestNames.set(String(r.vmid), r.name)
   for (const task of tasks) {
     if (task.starttime < since || !task.status || task.status === 'OK') continue
     if (task.status.startsWith('WARNINGS')) continue
-    const what = task.id ? `${task.type} ${task.id}` : task.type
-    alerts.push({ level: 'warn', text: `Failed ${what} on ${task.node}` })
+    alerts.push({ level: 'warn', text: taskFailure(task, guestNames) })
   }
 
   // Repeated identical alerts (e.g. a guest failing to start over and over) collapse to one line.
