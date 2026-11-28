@@ -42,6 +42,8 @@ VITE_RELAY_URL=http://127.0.0.1:8787 npm run dev
 cd plugin && npm run simulate
 ```
 
+To point the simulator at a real relay instead, put `VITE_RELAY_URL` and `VITE_RELAY_TOKEN` in `plugin/.env.local` (ignored by git). Both are used only by the dev server and never end up in a packed build.
+
 You can also open http://localhost:5173 in a browser. The page shows a text preview of the glasses screen, with Prev and Next buttons.
 
 ### Mock scenarios
@@ -151,21 +153,27 @@ An LXC keeps the hypervisor clean, as Proxmox recommends, and limits the damage 
 
 ### 3. Plugin
 
-Even Hub lets a plugin reach only the origins listed in its `app.json`, and wildcards aren't allowed. So **you build your own package with your own relay URL**:
+The package is the same for everyone. Its `app.json` allows any Tailscale HTTPS name (`https://*.ts.net`), and you enter your relay's URL and token on the phone. Nothing about your setup is built in.
 
 ```sh
 cd plugin
 npm install
-npm run configure -- https://<machine>.<tailnet>.ts.net
 npm run pack             # writes pve-status.ehpk
 ```
 
+`npm run pack` builds the plugin, checks that the bundle mentions no URL outside the whitelist (Even's store review rejects builds that do), and packs it. Options:
+
+- `--origin https://pve.example.com` adds an exact origin, if your relay isn't on a `*.ts.net` name.
+- `--id com.yourname.pvestatus` sets your own package id.
+
 Install it on your glasses using one of these:
 
+- **Private build:** run `npx evenhub login`, then `npx evenhub create pve-status.ehpk --name "PVE Status" --tagline "Proxmox status on your glasses"`, and install it from *Me → Apps → Private builds* in the Even app. Private builds are visible only to your account. For later versions, bump `version` in `app.json` and run `npx evenhub upload pve-status.ehpk -m "<changes>"`. See the [Even Hub docs](https://hub.evenrealities.com/docs/test/private-testing).
 - **Dev sideload:** run `npm run dev`, then `npm run qr`, and scan the code with the Even app in developer mode. Your phone must be able to reach your computer.
-- **Private build:** run `evenhub login`, `evenhub create pve-status.ehpk ...`, and then install it from *Me → Apps → Private builds*. See the [Even Hub docs](https://hub.evenrealities.com/docs/ship/packaging).
 
-Open the app on your phone once. Enter the relay URL and `RELAY_TOKEN`, then tap **Save**. Keep Tailscale connected on your phone.
+Open the app on your phone once. Enter the relay URL (for example `https://pve.<tailnet>.ts.net`) and `RELAY_TOKEN`, then tap **Save**. Keep Tailscale connected on your phone.
+
+> Even's [networking docs](https://hub.evenrealities.com/docs/build/networking) say whitelist wildcards aren't supported, but `https://*.ts.net` works in practice. The [T3 Code G2 app](https://github.com/xrehpicx/t3-g2) uses it and is published on the store.
 
 ## Development
 

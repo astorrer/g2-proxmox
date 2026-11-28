@@ -36,9 +36,13 @@ const state = {
   summary: undefined as Summary | undefined,
   error: undefined as string | undefined,
   route: HOME as Route,
-  // VITE_RELAY_TOKEN is a dev-only convenience so the simulator can reach a
-  // real relay; production builds never include it.
-  settings: { url: import.meta.env.VITE_RELAY_URL ?? '', token: (import.meta.env.DEV && import.meta.env.VITE_RELAY_TOKEN) || '' } as RelaySettings,
+  // VITE_RELAY_URL and VITE_RELAY_TOKEN (plugin/.env.local) prefill the
+  // settings in dev only, so the simulator can reach a relay. Packed builds
+  // contain neither; the user enters both on the phone.
+  settings: {
+    url: (import.meta.env.DEV && import.meta.env.VITE_RELAY_URL) || '',
+    token: (import.meta.env.DEV && import.meta.env.VITE_RELAY_TOKEN) || '',
+  } as RelaySettings,
   snap: undefined as Snapshot | undefined,
   changes: [] as Change[],
   lastSeen: 0, // ms; changes after this count as "new"

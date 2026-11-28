@@ -3,4 +3,4 @@ dist/
 *.ehpk
 .env
 .env.local
-plugin/app.json
+plugin/build/
