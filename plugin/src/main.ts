@@ -36,7 +36,9 @@ const state = {
   summary: undefined as Summary | undefined,
   error: undefined as string | undefined,
   route: HOME as Route,
-  settings: { url: import.meta.env.VITE_RELAY_URL ?? '', token: '' } as RelaySettings,
+  // VITE_RELAY_TOKEN is a dev-only convenience so the simulator can reach a
+  // real relay; production builds never include it.
+  settings: { url: import.meta.env.VITE_RELAY_URL ?? '', token: (import.meta.env.DEV && import.meta.env.VITE_RELAY_TOKEN) || '' } as RelaySettings,
   snap: undefined as Snapshot | undefined,
   changes: [] as Change[],
   lastSeen: 0, // ms; changes after this count as "new"
@@ -381,7 +383,7 @@ async function connectBridge(ms = 2500): Promise<EvenAppBridge | undefined> {
 async function main() {
   bridge = await connectBridge()
   state.settings.url = (await load('relayUrl')) || state.settings.url
-  state.settings.token = await load('relayToken')
+  state.settings.token = (await load('relayToken')) || state.settings.token
   await loadHistory()
   bindPhoneUi()
   if (bridge) {
