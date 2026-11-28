@@ -149,7 +149,8 @@ const PREVIEW_FONT = '18px -apple-system, "Segoe UI", Roboto, Helvetica, Arial, 
 
 // An approximation of the glasses screen for the phone page. Text uses the
 // phone's font at the same positions; the simulator shows the real thing.
-export function renderPreview(sc: Screen, bars: BarsImage | undefined, cursor: number): HTMLCanvasElement {
+// There's no list highlight: the firmware keeps it and doesn't report it.
+export function renderPreview(sc: Screen, bars: BarsImage | undefined): HTMLCanvasElement {
   const canvas = document.createElement('canvas')
   canvas.width = SCREEN.width
   canvas.height = SCREEN.height
@@ -171,19 +172,22 @@ export function renderPreview(sc: Screen, bars: BarsImage | undefined, cursor: n
     const region = cellRegion(sc)
     sc.list.rows.forEach((r, i) => {
       const y = BODY_Y + i * LIST_ROW_H
-      if (i === cursor) {
-        ctx.strokeStyle = INK.bright
-        ctx.beginPath()
-        ctx.roundRect(LIST_X + 1, y + 2, sc.list!.width - 6, LIST_ROW_H - 4, 8)
-        ctx.stroke()
-      }
-      put(r.label, LIST_X + 10, y + LIST_ROW_H / 2, i === cursor ? 'bright' : 'dim')
+      put(r.label, LIST_X + 10, y + LIST_ROW_H / 2, 'normal')
       const v = rowView(r.cell, region.w)
       for (const s of v.segs) put(s.text, region.x + s.x, y + LIST_ROW_H / 2, v.tone, s.align === 'right' ? 'right' : 'left')
     })
     if (bars) {
+      // The bars are drawn in brightness; tint them the panel's green.
+      const tint = document.createElement('canvas')
+      tint.width = bars.canvas.width
+      tint.height = bars.canvas.height
+      const tc = tint.getContext('2d')!
+      tc.drawImage(bars.canvas, 0, 0)
+      tc.globalCompositeOperation = 'multiply'
+      tc.fillStyle = INK.bright
+      tc.fillRect(0, 0, tint.width, tint.height)
       ctx.globalCompositeOperation = 'lighter'
-      ctx.drawImage(bars.canvas, bars.x, bars.y)
+      ctx.drawImage(tint, bars.x, bars.y)
       ctx.globalCompositeOperation = 'source-over'
     }
   } else {
@@ -191,7 +195,5 @@ export function renderPreview(sc: Screen, bars: BarsImage | undefined, cursor: n
       c.lines.forEach((line, i) => put(line, c.x, BODY_Y + 16 + i * 27, c.tone ?? 'normal'))
     }
   }
-  canvas.style.width = '100%'
-  canvas.style.borderRadius = '10px'
   return canvas
 }

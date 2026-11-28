@@ -46,7 +46,6 @@ const state = {
   snap: undefined as Snapshot | undefined,
   changes: [] as Change[],
   lastSeen: 0, // ms; changes after this count as "new"
-  cursor: 0, // phone preview only; the glasses keep their own highlight
 }
 
 let bridge: EvenAppBridge | undefined
@@ -186,7 +185,6 @@ function paint(): Promise<void> {
 
 async function paintNow() {
   const sc = currentScreen()
-  if (sc.list) state.cursor = Math.min(state.cursor, sc.list.rows.length - 1)
   const bars = renderBars(sc)
   showPreview(sc, bars)
   if (!bridge) return
@@ -251,8 +249,10 @@ async function refresh() {
   } catch (e) {
     state.error = (e as Error).message
   }
-  const src = state.summary?.scenario ? `mock: ${state.summary.scenario}` : state.summary?.source
-  setStatus(state.error ? `Error: ${state.error}` : `Updated ${new Date().toLocaleTimeString()} (${src})`)
+  const time = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+  if (state.error) setStatus(state.error, 'error')
+  else if (state.summary?.scenario) setStatus(`Mock data (${state.summary.scenario}), updated ${time}`, 'warn')
+  else setStatus(`Connected, updated ${time}`, 'ok')
   await paint()
 }
 
@@ -266,7 +266,6 @@ function startPolling() {
 
 function go(route: Route) {
   state.route = route
-  state.cursor = 0
   if (route.kind === 'changes') {
     state.lastSeen = Date.now()
     void saveHistory()
@@ -336,22 +335,49 @@ function listen(b: EvenAppBridge) {
 }
 
 // ---------- phone-side page ----------
+//
+// The phone shows a read-only mirror of the glasses. Tapping a row opens it,
+// on both. The glasses keep their own list highlight (the firmware doesn't
+// report it), so the mirror doesn't draw one.
+
+const $ = (id: string) => document.getElementById(id)
 
 function showPreview(sc: Screen, bars?: BarsImage) {
-  const host = document.getElementById('mirror')
+  const host = $('mirror')
   if (!host) return
-  host.replaceChildren(renderPreview(sc, bars, sc.list ? state.cursor : -1))
+  host.replaceChildren(renderPreview(sc, bars))
+  host.classList.toggle('tappable', !!sc.list)
+  $('back')!.hidden = !sc.back
+  const r = state.route
+  const pages = r.kind === 'alerts' || r.kind === 'changes' ? textPageCount(screenState()) : 1
+  $('paging')!.hidden = pages < 2
+  if (pages > 1 && 'page' in r) {
+    $('page-of')!.textContent = `${r.page + 1} / ${pages}`
+    ;($('prev') as HTMLButtonElement).disabled = r.page === 0
+    ;($('next') as HTMLButtonElement).disabled = r.page >= pages - 1
+  }
 }
 
-function setStatus(text: string) {
-  const el = document.getElementById('status')
-  if (el) el.textContent = text
+function setStatus(text: string, kind: 'ok' | 'warn' | 'error' | 'idle' = 'idle') {
+  const el = $('status')
+  if (!el) return
+  el.className = `status ${kind}`
+  $('status-text')!.textContent = text
+  el.title = text
 }
 
 function bindPhoneUi() {
-  const version = document.getElementById('version')
-  if (version) version.textContent = `PVE Status ${__APP_VERSION__}`
-  const form = document.getElementById('settings') as HTMLFormElement
+  $('version')!.textContent = `PVE Status ${__APP_VERSION__}`
+
+  const relay = $('relay') as HTMLDetailsElement
+  const host = $('relay-host')!
+  const showHost = () => {
+    try { host.textContent = new URL(state.settings.url).host } catch { host.textContent = 'not set' }
+  }
+  showHost()
+  relay.open = !state.settings.url || !state.settings.token
+
+  const form = $('settings') as HTMLFormElement
   const url = form.elements.namedItem('url') as HTMLInputElement
   const token = form.elements.namedItem('token') as HTMLInputElement
   url.value = state.settings.url
@@ -361,27 +387,27 @@ function bindPhoneUi() {
     state.settings = { url: url.value.trim().replace(/\/+$/, ''), token: token.value.trim() }
     await save('relayUrl', state.settings.url)
     await save('relayToken', state.settings.token)
-    setStatus('Saved. Refreshing...')
+    showHost()
+    relay.open = false
+    setStatus('Saved, connecting...')
     startPolling()
   })
 
-  // Preview controls mirror the glasses gestures.
-  const on = (id: string, fn: () => void) => document.getElementById(id)?.addEventListener('click', fn)
-  const move = (d: number) => {
+  // Tapping a row in the mirror opens it, like tapping it on the glasses.
+  $('mirror')!.addEventListener('click', e => {
     const sc = currentScreen()
-    if (sc.list) {
-      state.cursor = Math.min(Math.max(0, state.cursor + d), sc.list.rows.length - 1)
-      void paint()
-    } else turnPage(d)
-  }
-  on('up', () => move(-1))
-  on('down', () => move(1))
-  on('tap', () => (currentScreen().list ? select(state.cursor) : void refresh()))
-  on('back', back)
+    const canvas = (e.currentTarget as HTMLElement).querySelector('canvas')
+    if (!sc.list || !canvas) return
+    const box = canvas.getBoundingClientRect()
+    const y = ((e.clientY - box.top) / box.height) * SCREEN.height
+    const row = Math.floor((y - BODY_Y) / LIST_ROW_H)
+    if (row >= 0 && row < sc.list.rows.length) select(row)
+  })
+  $('back')!.addEventListener('click', back)
+  $('prev')!.addEventListener('click', () => turnPage(-1))
+  $('next')!.addEventListener('click', () => turnPage(1))
 }
 
-// waitForEvenAppBridge never resolves in a plain browser, so give up after a
-// moment and run as a phone-only preview.
 async function connectBridge(ms = 2500): Promise<EvenAppBridge | undefined> {
   return Promise.race([waitForEvenAppBridge(), new Promise<undefined>(r => setTimeout(r, ms))])
 }
@@ -396,7 +422,7 @@ async function main() {
     await paint() // creates the startup page
     listen(bridge)
   } else {
-    setStatus('No glasses bridge (browser preview).')
+    setStatus('Browser preview (no glasses connected)', 'warn')
   }
   startPolling()
 }
