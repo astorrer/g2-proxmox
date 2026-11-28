@@ -29,7 +29,7 @@
       [hidden] { display: none !important; }
 
       .top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
-      h1 { font-size: 20px; margin: 0; }
+      h1 { font-size: 20px; margin: 0; white-space: nowrap; }
       .status { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); min-width: 0; }
       .status span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--faint); flex: none; }
@@ -38,6 +38,11 @@
       .status.error .dot { background: var(--red); }
       .status.error { color: var(--red); }
 
+      .setup-only { display: none; }
+      .setup .setup-only { display: block; }
+      .setup details { margin-bottom: 20px; }
+      .setup-only { font-size: 14px; color: var(--muted); margin: 0 0 12px; }
+      code { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--text); word-break: break-all; }
       .bar { display: flex; align-items: center; min-height: 32px; gap: 8px; font-size: 14px; }
       .bar .title { color: var(--muted); flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .link {
@@ -80,7 +85,7 @@
         <div id="status" class="status" role="status"><span class="dot"></span><span id="status-text">Starting...</span></div>
       </header>
 
-      <div class="bar">
+      <div id="bar" class="bar">
         <button id="back" class="link" type="button" hidden>&lsaquo; Back</button>
         <span id="title" class="title">On your glasses</span>
         <span id="paging" class="paging" hidden>
@@ -95,6 +100,7 @@
       <details id="relay">
         <summary><span>Relay</span><span id="relay-host" class="host"></span></summary>
         <form id="settings" autocomplete="off">
+          <p class="setup-only">Enter the relay URL and token that the relay installer printed. To see them again, run <code>sh /opt/g2-proxmox/relay/deploy/install.sh --show</code> on the relay host.</p>
           <label for="url">Relay URL</label>
           <input id="url" name="url" type="url" placeholder="https://pve.tail1234.ts.net" inputmode="url" />
           <label for="token">Relay token</label>

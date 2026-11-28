@@ -207,3 +207,11 @@ test('composeLine places text at pixel stops within half a space', () => {
   assert.deepEqual(listPages([1, 2, 3, 4, 5, 6, 7]), [[1, 2, 3, 4, 5], [6, 7]])
   assert.deepEqual(listPages([]), [[]])
 })
+
+test('before setup, the glasses say what to do instead of showing an error', () => {
+  const sc = renderScreen({ route: HOME, now, changes: [], unseen: 0, setup: true, error: 'No relay URL set.' })
+  const text = sc.columns!.flatMap(c => c.lines).join(' ')
+  assert.match(text, /Welcome to PVE Status/)
+  assert.doesNotMatch(text, /reach the relay/)
+  for (const c of sc.columns!) for (const line of c.lines) assert.ok(textWidth(line) <= SCREEN.width - 32, line)
+})

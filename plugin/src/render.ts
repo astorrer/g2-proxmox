@@ -93,6 +93,7 @@ export interface ScreenState {
   route: Route
   now: Date
   error?: string
+  setup?: boolean // no relay URL or token entered yet
   changes: Change[]
   unseen: number // changes newer than the last visit to the Changes page
 }
@@ -320,6 +321,14 @@ function listScreen(st: ScreenState, back: Route | undefined, headerLeft: string
 
 export function renderScreen(st: ScreenState): Screen {
   const s = st.summary
+  if (st.setup) {
+    const lines = [
+      'Welcome to PVE Status.', '',
+      ...wrap('Open PVE Status on your phone and enter your relay URL and token. The relay installer prints both.'),
+      '', 'Double-tap to exit.',
+    ]
+    return textScreen({ ...st, route: HOME }, undefined, 'PVE Status', fullText(lines))
+  }
   if (!s) {
     const lines = st.error
       ? ["Can't reach the relay.", '', ...wrap(st.error), '', 'Retrying every 15s.', 'Double-tap to exit.']

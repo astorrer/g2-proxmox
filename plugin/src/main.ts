@@ -85,6 +85,7 @@ function screenState(): ScreenState {
     route: state.route,
     now: new Date(),
     error: state.error,
+    setup: needsSetup(),
     changes: state.changes,
     unseen: state.changes.filter(c => c.at > state.lastSeen).length,
   }
@@ -233,7 +234,14 @@ async function paintNow() {
 
 // ---------- data ----------
 
+const needsSetup = () => !state.settings.url || !state.settings.token
+
 async function refresh() {
+  if (needsSetup()) {
+    setStatus('Not set up yet')
+    await paint()
+    return
+  }
   try {
     const summary = await fetchSummary(state.settings)
     const next = snapshot(summary)
@@ -375,7 +383,15 @@ function bindPhoneUi() {
     try { host.textContent = new URL(state.settings.url).host } catch { host.textContent = 'not set' }
   }
   showHost()
-  relay.open = !state.settings.url || !state.settings.token
+  // Before setup, the relay form comes first and is open.
+  const placeRelay = () => {
+    const setup = needsSetup()
+    document.body.classList.toggle('setup', setup)
+    if (setup) $('bar')!.before(relay)
+    else $('version')!.before(relay)
+    relay.open = setup
+  }
+  placeRelay()
 
   const form = $('settings') as HTMLFormElement
   const url = form.elements.namedItem('url') as HTMLInputElement
@@ -388,8 +404,8 @@ function bindPhoneUi() {
     await save('relayUrl', state.settings.url)
     await save('relayToken', state.settings.token)
     showHost()
-    relay.open = false
-    setStatus('Saved, connecting...')
+    placeRelay()
+    setStatus(needsSetup() ? 'Enter both the relay URL and token' : 'Saved, connecting...')
     startPolling()
   })
 
