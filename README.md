@@ -1,5 +1,7 @@
 # g2-proxmox
 
+[![CI](https://github.com/astorrer/g2-proxmox/actions/workflows/ci.yml/badge.svg)](https://github.com/astorrer/g2-proxmox/actions/workflows/ci.yml)
+
 Proxmox VE status on your [Even Realities G2](https://www.evenrealities.com/) glasses, served over your Tailscale network.
 
 | Home | Node | Guest | Changes |
