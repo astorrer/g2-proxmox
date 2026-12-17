@@ -249,8 +249,10 @@ async function refresh() {
     await paint()
     return
   }
+  const settings = state.settings
   try {
-    const summary = state.demoSince ? demoSummary(state.demoSince, Date.now()) : await fetchSummary(state.settings)
+    const summary = state.demoSince ? demoSummary(state.demoSince, Date.now()) : await fetchSummary(settings)
+    if (state.settings !== settings) return // saved new settings meanwhile
     const next = snapshot(summary)
     if (state.snap) {
       // The first diff after launch covers the time the app was closed.
@@ -262,6 +264,7 @@ async function refresh() {
     state.error = undefined
     void saveHistory()
   } catch (e) {
+    if (state.settings !== settings) return
     state.error = (e as Error).message
   }
   const time = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
@@ -291,6 +294,13 @@ function startDemo() {
 async function leaveDemo() {
   Object.assign(state, { demoSince: 0, snap: undefined, changes: [], lastSeen: 0, route: HOME, summary: undefined, error: undefined })
   await loadHistory()
+}
+
+// The history belongs to one relay. Changing or clearing the relay URL deletes
+// it, so nothing about the old cluster stays on the phone (see PRIVACY.md).
+async function forgetCluster() {
+  Object.assign(state, { snap: undefined, changes: [], lastSeen: 0, route: HOME, summary: undefined, error: undefined })
+  await save(STORE_KEY, '')
 }
 
 // ---------- navigation ----------
@@ -457,11 +467,13 @@ function bindPhoneUi() {
   token.value = state.settings.token
   form.addEventListener('submit', async e => {
     e.preventDefault()
+    const oldUrl = state.settings.url
     state.settings = { url: normalizeUrl(url.value), token: token.value.trim() }
     await save('relayUrl', state.settings.url)
     await save('relayToken', state.settings.token)
     url.value = state.settings.url
     if (state.demoSince) await leaveDemo()
+    if (state.settings.url !== oldUrl) await forgetCluster()
     showHost()
     placeSetup()
     if (!needsSetup()) { setStatus('Saved, connecting...'); scrollTo(0, 0) }

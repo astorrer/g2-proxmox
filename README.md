@@ -102,8 +102,11 @@ The app can't call Proxmox directly, because the Proxmox API doesn't accept requ
 ## More
 
 - [Relay guide](docs/relay.md): what the installer does, running it on an LXC, certificates
+- [Privacy policy](PRIVACY.md)
 - [Development](docs/development.md): simulator, mock scenarios, releasing, and notes on the G2 display
 
 ## License
 
 MIT
+
+Rackglance is an independent project, not affiliated with Proxmox Server Solutions, Tailscale or Even Realities.

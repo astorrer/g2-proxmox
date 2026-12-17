@@ -1,0 +1,23 @@
+See how your Proxmox VE servers are doing without opening a laptop.
+
+Rackglance puts your cluster's status on your glasses and refreshes it every 15 seconds while it's open.
+
+- Home: alerts, recent changes, and CPU, memory and running guests for each node
+- Nodes: every VM and container, with its status, CPU and memory
+- Guests: uptime, CPU, memory, disk, network, last backup and tags
+- Alerts: nodes offline, storage filling up, high CPU or memory, HA errors and failed tasks such as backups
+- Changes: what stopped, started, restarted or finished since you last looked
+
+Swipe to move, tap to open, double-tap to go back.
+
+No servers at hand? Tap on the first screen to try a demo with sample data.
+
+WHAT YOU NEED
+Rackglance reads your cluster through a small relay that you install on your Proxmox host with one command. You also need Tailscale on that host and on your phone. The app shows the steps when you first open it.
+
+PRIVATE AND READ-ONLY
+The relay can read your cluster's status but can't change anything. The app talks only to your own relay over your Tailscale network. There are no accounts, analytics or developer servers.
+
+Free and open source: github.com/astorrer/rackglance
+
+Rackglance is an independent project. It isn't affiliated with or endorsed by Proxmox Server Solutions, Tailscale or Even Realities. Proxmox is a registered trademark of Proxmox Server Solutions GmbH.
