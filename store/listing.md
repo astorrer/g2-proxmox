@@ -8,7 +8,7 @@
 | Category | Utilities, or the closest match |
 | Tags | Proxmox, homelab, servers, monitoring, self-hosted |
 | Icon (24×24) | [`../plugin/assets/icon.png`](../plugin/assets/icon.png) |
-| Cover image (576×288, greyscale) | [`cover.png`](cover.png), drawn from `cover.svg` |
+| Cover image (576×288, greyscale) | [`cover.png`](cover.png) |
 | Screenshots (576×288) | [`screenshots/`](screenshots), in number order |
 | Privacy policy | https://github.com/astorrer/rackglance/blob/main/PRIVACY.md |
 | Permissions | Network: reads status from the user's own relay |
@@ -28,6 +28,6 @@ The `https://*.ts.net` whitelist entry is needed because each user's relay has i
 
 Screenshots must come unedited from the latest simulator's API; reviewers reject cropped window captures. Serve a production build (`npm run build`, then `npx vite preview`), open it with `npx evenhub-simulator <url> --automation-port 9898`, start the demo, and save `http://127.0.0.1:9898/api/screenshot/glasses` for each screen.
 
-Cover: `rsvg-convert store/cover.svg | magick - -colorspace Gray -strip store/cover.png` (needs the Inter Tight font).
+Cover: a generated server rack image, converted to greyscale, with the name added in Inter Tight.
 
 Description: `cd plugin && npx evenhub update --description-file ../store/description.txt`.
