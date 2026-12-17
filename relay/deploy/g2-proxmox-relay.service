@@ -1,4 +1,4 @@
-# G2 Proxmox status relay. See README "Running the relay as a service".
+# G2 Proxmox status relay. See docs/relay.md.
 #
 # Expects the repo at /opt/g2-proxmox, node on systemd's PATH (for example
 # /usr/local/bin/node), and the config in /etc/g2-proxmox-relay.env (mode 600).

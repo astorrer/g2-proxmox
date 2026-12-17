@@ -24,7 +24,7 @@ export async function fetchSummary(s: RelaySettings, timeoutMs = 8000): Promise<
     return data
   } catch (e) {
     if ((e as Error).name === 'AbortError') throw new Error('Relay timed out. Is Tailscale on?')
-    if (e instanceof TypeError) throw new Error('Network error. Is Tailscale on, and is the relay whitelisted?')
+    if (e instanceof TypeError) throw new Error('Network error. Is Tailscale on, and is the relay URL right?')
     throw e
   } finally {
     clearTimeout(timer)

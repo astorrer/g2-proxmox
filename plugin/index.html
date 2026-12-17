@@ -41,6 +41,21 @@
       .setup-only { display: none; }
       .setup .setup-only { display: block; }
       .setup details { margin-bottom: 20px; }
+      #steps { background: var(--card); border-radius: 12px; padding: 14px; margin-bottom: 12px; color: var(--text); }
+      #steps h2 { font-size: 16px; margin: 0 0 8px; }
+      #steps p { margin: 0 0 10px; color: var(--muted); }
+      #steps ol { margin: 0; padding-left: 20px; }
+      #steps li { margin-bottom: 12px; }
+      #steps li p { margin: 2px 0 0; }
+      .command { margin: 8px 0; padding: 10px; border-radius: 8px; background: #181818; border: 1px solid var(--line); }
+      .command code { user-select: all; -webkit-user-select: all; }
+      .second {
+        padding: 8px 14px; border-radius: 8px; border: 1px solid var(--line);
+        background: none; color: var(--text); font: inherit; font-size: 14px; cursor: pointer;
+      }
+      #demo-bar { display: none; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; font-size: 14px; color: var(--amber); }
+      .demo #demo-bar { display: flex; }
+      .demo .not-demo { display: none; }
       .setup-only { font-size: 14px; color: var(--muted); margin: 0 0 12px; }
       code { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--text); word-break: break-all; }
       .bar { display: flex; align-items: center; min-height: 32px; gap: 8px; font-size: 14px; }
@@ -85,6 +100,28 @@
         <div id="status" class="status" role="status"><span class="dot"></span><span id="status-text">Starting...</span></div>
       </header>
 
+      <section id="steps" class="setup-only">
+        <h2>Set up</h2>
+        <ol>
+          <li>Have these ready
+            <p>A Proxmox VE host, and Tailscale on both that host and this phone.</p>
+          </li>
+          <li>Install the relay
+            <p>On the Proxmox host, run this as root. It sets up a small read-only service, then prints a URL and a token.</p>
+            <div class="command"><code id="command"></code></div>
+            <button id="copy" class="second" type="button">Copy command</button>
+            <p>It's also at github.com/astorrer/g2-proxmox, if that's easier to open on your computer.</p>
+          </li>
+          <li>Enter the URL and token below</li>
+        </ol>
+        <div class="not-demo">
+          <p>No Proxmox at hand? See what the app does first.</p>
+          <button id="demo-start" class="second" type="button">Try a demo with sample data</button>
+        </div>
+      </section>
+
+      <div id="demo-bar"><span>This is sample data, not your cluster.</span><button id="demo-exit" class="second" type="button">Exit demo</button></div>
+
       <div id="bar" class="bar">
         <button id="back" class="link" type="button" hidden>&lsaquo; Back</button>
         <span id="title" class="title">On your glasses</span>
@@ -100,9 +137,9 @@
       <details id="relay">
         <summary><span>Relay</span><span id="relay-host" class="host"></span></summary>
         <form id="settings" autocomplete="off">
-          <p class="setup-only">Enter the relay URL and token that the relay installer printed. To see them again, run <code>sh /opt/g2-proxmox/relay/deploy/install.sh --show</code> on the relay host.</p>
+          <p class="setup-only">To see the URL and token again, run <code>sh /opt/g2-proxmox/relay/deploy/install.sh --show</code> on the Proxmox host.</p>
           <label for="url">Relay URL</label>
-          <input id="url" name="url" type="url" placeholder="https://pve.tail1234.ts.net" inputmode="url" />
+          <input id="url" name="url" type="text" autocapitalize="none" spellcheck="false" placeholder="https://pve.tail1234.ts.net" inputmode="url" />
           <label for="token">Relay token</label>
           <input id="token" name="token" type="password" placeholder="Printed by the relay installer" />
           <button class="save" type="submit">Save</button>

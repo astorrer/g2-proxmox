@@ -16,12 +16,14 @@ import {
 import type { Summary } from '../../relay/src/types.ts'
 import { fetchSummary, type RelaySettings } from './api.ts'
 import { diff, record, snapshot, type Change, type Snapshot } from './changes.ts'
+import { demoHistory, demoSummary } from './demo.ts'
 import { renderBars, renderPreview, type BarsImage } from './draw.ts'
 import {
   BODY_Y, HEADER_H, HOME, LIST_ROW_H, LIST_X, MARGIN, SCREEN,
   cellRegion, renderScreen, rowView, textPageCount,
   type Route, type Screen, type ScreenState, type Tone,
 } from './render.ts'
+import { INSTALL_COMMAND, normalizeUrl } from './setup.ts'
 
 // Glasses controls:
 //   list pages   swipe moves the highlight, tap opens, double-tap goes back
@@ -46,6 +48,7 @@ const state = {
   snap: undefined as Snapshot | undefined,
   changes: [] as Change[],
   lastSeen: 0, // ms; changes after this count as "new"
+  demoSince: 0, // ms when the demo started; 0 = not in the demo
 }
 
 let bridge: EvenAppBridge | undefined
@@ -74,8 +77,11 @@ async function loadHistory() {
     console.warn('Ignoring unreadable history', e)
   }
 }
-const saveHistory = () =>
-  save(STORE_KEY, JSON.stringify({ snap: state.snap, changes: state.changes, lastSeen: state.lastSeen }))
+// Demo changes must never end up in the real history.
+const saveHistory = async () => {
+  if (state.demoSince) return
+  await save(STORE_KEY, JSON.stringify({ snap: state.snap, changes: state.changes, lastSeen: state.lastSeen }))
+}
 
 // ---------- screen ----------
 
@@ -85,7 +91,8 @@ function screenState(): ScreenState {
     route: state.route,
     now: new Date(),
     error: state.error,
-    setup: needsSetup(),
+    setup: needsSetup() && !state.demoSince,
+    demo: !!state.demoSince,
     changes: state.changes,
     unseen: state.changes.filter(c => c.at > state.lastSeen).length,
   }
@@ -237,13 +244,13 @@ async function paintNow() {
 const needsSetup = () => !state.settings.url || !state.settings.token
 
 async function refresh() {
-  if (needsSetup()) {
-    setStatus('Not set up yet')
+  if (needsSetup() && !state.demoSince) {
+    setStatus(state.settings.url || state.settings.token ? 'Enter both the URL and token' : 'Not set up yet')
     await paint()
     return
   }
   try {
-    const summary = await fetchSummary(state.settings)
+    const summary = state.demoSince ? demoSummary(state.demoSince, Date.now()) : await fetchSummary(state.settings)
     const next = snapshot(summary)
     if (state.snap) {
       // The first diff after launch covers the time the app was closed.
@@ -259,6 +266,7 @@ async function refresh() {
   }
   const time = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
   if (state.error) setStatus(state.error, 'error')
+  else if (state.demoSince) setStatus('Demo, sample data', 'warn')
   else if (state.summary?.scenario) setStatus(`Mock data (${state.summary.scenario}), updated ${time}`, 'warn')
   else setStatus(`Connected, updated ${time}`, 'ok')
   await paint()
@@ -268,6 +276,21 @@ function startPolling() {
   if (timer) clearInterval(timer)
   void refresh()
   timer = setInterval(() => void refresh(), REFRESH_MS)
+}
+
+// ---------- demo ----------
+
+function startDemo() {
+  const now = Date.now()
+  Object.assign(state, demoHistory(now), { demoSince: now, lastSeen: 0, route: HOME, summary: undefined, error: undefined })
+  placeSetup()
+  startPolling()
+}
+
+// Back to the real state: whatever history was stored, and no summary yet.
+async function leaveDemo() {
+  Object.assign(state, { demoSince: 0, snap: undefined, changes: [], lastSeen: 0, route: HOME, summary: undefined, error: undefined })
+  await loadHistory()
 }
 
 // ---------- navigation ----------
@@ -328,7 +351,8 @@ function listen(b: EvenAppBridge) {
     } else if (list === OsEventTypeList.CLICK_EVENT) {
       select(event.listEvent?.currentSelectItemIndex ?? 0)
     } else if (text === OsEventTypeList.CLICK_EVENT || (sys === OsEventTypeList.CLICK_EVENT && !currentScreen().list)) {
-      void refresh()
+      if (screenState().setup) startDemo()
+      else void refresh()
     } else if (text === OsEventTypeList.SCROLL_BOTTOM_EVENT) {
       turnPage(+1)
     } else if (text === OsEventTypeList.SCROLL_TOP_EVENT) {
@@ -374,24 +398,57 @@ function setStatus(text: string, kind: 'ok' | 'warn' | 'error' | 'idle' = 'idle'
   el.title = text
 }
 
+// Before setup, the steps and the relay form come first and are open. In the
+// demo they move below the mirror.
+function placeSetup() {
+  const setup = needsSetup()
+  const demo = !!state.demoSince
+  document.body.classList.toggle('setup', setup)
+  document.body.classList.toggle('demo', demo)
+  const relay = $('relay') as HTMLDetailsElement
+  const before = setup && !demo ? $('demo-bar')! : $('version')!
+  before.before($('steps')!, relay)
+  relay.open = setup
+}
+
+// The clipboard API can be missing or blocked in a web view; fall back to the
+// older copy command, and leave the text selected if that fails too.
+async function copyCommand() {
+  const button = $('copy')!
+  let ok = false
+  try {
+    await navigator.clipboard.writeText(INSTALL_COMMAND)
+    ok = true
+  } catch {
+    const range = document.createRange()
+    range.selectNodeContents($('command')!)
+    const selection = getSelection()
+    selection?.removeAllRanges()
+    selection?.addRange(range)
+    try { ok = document.execCommand('copy') } catch { /* stays selected */ }
+    if (ok) selection?.removeAllRanges()
+  }
+  button.textContent = ok ? 'Copied' : 'Selected, copy it by hand'
+  setTimeout(() => { button.textContent = 'Copy command' }, 2500)
+}
+
 function bindPhoneUi() {
   $('version')!.textContent = `PVE Status ${__APP_VERSION__}`
 
-  const relay = $('relay') as HTMLDetailsElement
   const host = $('relay-host')!
   const showHost = () => {
     try { host.textContent = new URL(state.settings.url).host } catch { host.textContent = 'not set' }
   }
   showHost()
-  // Before setup, the relay form comes first and is open.
-  const placeRelay = () => {
-    const setup = needsSetup()
-    document.body.classList.toggle('setup', setup)
-    if (setup) $('bar')!.before(relay)
-    else $('version')!.before(relay)
-    relay.open = setup
-  }
-  placeRelay()
+  placeSetup()
+  $('command')!.textContent = INSTALL_COMMAND
+  $('copy')!.addEventListener('click', () => void copyCommand())
+  $('demo-start')!.addEventListener('click', () => { startDemo(); scrollTo(0, 0) })
+  $('demo-exit')!.addEventListener('click', async () => {
+    await leaveDemo()
+    placeSetup()
+    startPolling()
+  })
 
   const form = $('settings') as HTMLFormElement
   const url = form.elements.namedItem('url') as HTMLInputElement
@@ -400,12 +457,14 @@ function bindPhoneUi() {
   token.value = state.settings.token
   form.addEventListener('submit', async e => {
     e.preventDefault()
-    state.settings = { url: url.value.trim().replace(/\/+$/, ''), token: token.value.trim() }
+    state.settings = { url: normalizeUrl(url.value), token: token.value.trim() }
     await save('relayUrl', state.settings.url)
     await save('relayToken', state.settings.token)
+    url.value = state.settings.url
+    if (state.demoSince) await leaveDemo()
     showHost()
-    placeRelay()
-    setStatus(needsSetup() ? 'Enter both the relay URL and token' : 'Saved, connecting...')
+    placeSetup()
+    if (!needsSetup()) { setStatus('Saved, connecting...'); scrollTo(0, 0) }
     startPolling()
   })
 

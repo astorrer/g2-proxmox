@@ -94,6 +94,7 @@ export interface ScreenState {
   now: Date
   error?: string
   setup?: boolean // no relay URL or token entered yet
+  demo?: boolean // showing sample data
   changes: Change[]
   unseen: number // changes newer than the last visit to the Changes page
 }
@@ -325,8 +326,8 @@ export function renderScreen(st: ScreenState): Screen {
   if (st.setup) {
     const lines = [
       'Welcome to PVE Status.', '',
-      ...wrap('Open PVE Status on your phone and enter your relay URL and token. The relay installer prints both.'),
-      '', 'Double-tap to exit.',
+      ...wrap('To set it up, open PVE Status on your phone and follow the steps there.'),
+      '', 'Tap to try a demo with sample data.', 'Double-tap to exit.',
     ]
     return textScreen({ ...st, route: HOME }, undefined, 'PVE Status', fullText(lines))
   }
@@ -379,7 +380,7 @@ function home(st: ScreenState, s: Summary, page: number): Screen {
       go: { kind: 'node', name: n.name, page: 0 },
     }
   })
-  return listScreen(st, undefined, `${t.nodesOnline}/${t.nodes} nodes   ${t.guestsRunning}/${t.guests} guests up`, HOME_LIST_W, list)
+  return listScreen(st, undefined, `${st.demo ? 'Demo   ' : ''}${t.nodesOnline}/${t.nodes} nodes   ${t.guestsRunning}/${t.guests} guests up`, HOME_LIST_W, list)
 }
 
 function nodePage(st: ScreenState, s: Summary, name: string, page: number): Screen {
