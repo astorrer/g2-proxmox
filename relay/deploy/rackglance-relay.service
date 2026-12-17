@@ -1,18 +1,18 @@
-# G2 Proxmox status relay. See docs/relay.md.
+# Rackglance relay. See docs/relay.md.
 #
-# Expects the repo at /opt/g2-proxmox, node on systemd's PATH (for example
-# /usr/local/bin/node), and the config in /etc/g2-proxmox-relay.env (mode 600).
+# Expects the repo at /opt/rackglance, node on systemd's PATH (for example
+# /usr/local/bin/node), and the config in /etc/rackglance-relay.env (mode 600).
 # systemd reads that file as root and passes the values in, so the
 # unprivileged service user never needs to read the secrets file itself.
 [Unit]
-Description=G2 Proxmox status relay
+Description=Rackglance relay
 After=network-online.target tailscaled.service
 Wants=network-online.target
 
 [Service]
 Type=simple
-WorkingDirectory=/opt/g2-proxmox/relay
-EnvironmentFile=/etc/g2-proxmox-relay.env
+WorkingDirectory=/opt/rackglance/relay
+EnvironmentFile=/etc/rackglance-relay.env
 ExecStart=node src/server.ts
 Restart=on-failure
 RestartSec=5

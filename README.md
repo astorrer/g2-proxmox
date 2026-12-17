@@ -1,6 +1,6 @@
 # Rackglance
 
-[![CI](https://github.com/astorrer/g2-proxmox/actions/workflows/ci.yml/badge.svg)](https://github.com/astorrer/g2-proxmox/actions/workflows/ci.yml)
+[![CI](https://github.com/astorrer/rackglance/actions/workflows/ci.yml/badge.svg)](https://github.com/astorrer/rackglance/actions/workflows/ci.yml)
 
 Proxmox VE status on your [Even Realities G2](https://www.evenrealities.com/) glasses, served over your Tailscale network.
 
@@ -31,13 +31,13 @@ No Proxmox yet? Choose **Try a demo with sample data** when you first open the a
 The relay is a small read-only service that passes your cluster's status to the app. On the Proxmox host, run this as root:
 
 ```sh
-mkdir -p /opt/g2-proxmox && curl -fsSL https://github.com/astorrer/g2-proxmox/archive/refs/heads/main.tar.gz | tar -xz --strip-components=1 -C /opt/g2-proxmox && sh /opt/g2-proxmox/relay/deploy/install.sh
+mkdir -p /opt/rackglance && curl -fsSL https://github.com/astorrer/rackglance/archive/refs/heads/main.tar.gz | tar -xz --strip-components=1 -C /opt/rackglance && sh /opt/rackglance/relay/deploy/install.sh
 ```
 
 It finishes by printing a **relay URL** and a **token**. To see them again:
 
 ```sh
-sh /opt/g2-proxmox/relay/deploy/install.sh --show
+sh /opt/rackglance/relay/deploy/install.sh --show
 ```
 
 If you'd rather keep the relay off the Proxmox host, see [running it somewhere else](docs/relay.md#on-an-lxc-or-another-machine).
@@ -50,8 +50,8 @@ The app isn't in the Even Hub store yet. For now, you build it and install it as
 2. Build and upload the app, with a package id of your own:
 
    ```sh
-   git clone https://github.com/astorrer/g2-proxmox.git
-   cd g2-proxmox/plugin
+   git clone https://github.com/astorrer/rackglance.git
+   cd rackglance/plugin
    npm install
    npm run pack -- --id com.yourname.rackglance
    npx evenhub login
@@ -81,10 +81,10 @@ Run the install command from step 1 again. It keeps your settings.
 
 ```sh
 tailscale serve --https=443 off
-systemctl disable --now g2-proxmox-relay
-rm /etc/systemd/system/g2-proxmox-relay.service /etc/g2-proxmox-relay.env /usr/local/bin/node
-rm -rf /opt/g2-proxmox /opt/g2-proxmox.prev /opt/node /opt/node-v*
-pveum user delete g2glance@pve    # removes the read-only user and its token
+systemctl disable --now rackglance-relay
+rm /etc/systemd/system/rackglance-relay.service /etc/rackglance-relay.env /usr/local/bin/node
+rm -rf /opt/rackglance /opt/rackglance.prev /opt/node /opt/node-v*
+pveum user delete rackglance@pve    # removes the read-only user and its token
 ```
 
 ## How it works

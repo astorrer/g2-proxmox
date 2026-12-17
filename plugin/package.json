@@ -1,5 +1,5 @@
 {
-  "name": "g2-proxmox-plugin",
+  "name": "rackglance-plugin",
   "version": "0.2.1",
   "description": "Even Realities G2 plugin showing Proxmox VE host and guest status",
   "license": "MIT",

@@ -7,9 +7,9 @@ Most people only need the one command in the [README](../README.md#1-install-the
 On a Proxmox host, [`install.sh`](../relay/deploy/install.sh):
 
 1. installs Node from the official tarball into `/opt` (checksum verified, no apt repositories), if Node 23.6+ isn't already there,
-2. creates a read-only Proxmox user and API token, `g2glance@pve!glasses` with the `PVEAuditor` role,
-3. generates the relay token and writes `/etc/g2-proxmox-relay.env`, readable only by root,
-4. installs and starts [`g2-proxmox-relay.service`](../relay/deploy/g2-proxmox-relay.service) and checks it can read Proxmox,
+2. creates a read-only Proxmox user and API token, `rackglance@pve!glasses` with the `PVEAuditor` role,
+3. generates the relay token and writes `/etc/rackglance-relay.env`, readable only by root,
+4. installs and starts [`rackglance-relay.service`](../relay/deploy/rackglance-relay.service) and checks it can read Proxmox,
 5. exposes the relay on your tailnet with `tailscale serve --bg 8787` (if port 443 is already served there, it tells you how to use another port instead),
 6. prints the **relay URL** and **token** to enter in the app.
 
@@ -40,16 +40,16 @@ An LXC keeps the hypervisor clean, as Proxmox recommends, and limits the damage 
 Create the read-only token on a Proxmox node (one command per line):
 
 ```sh
-pveum user add g2glance@pve --comment "G2 glasses status (read-only)"
+pveum user add rackglance@pve --comment "G2 glasses status (read-only)"
 ```
 ```sh
-pveum acl modify / --users g2glance@pve --roles PVEAuditor
+pveum acl modify / --users rackglance@pve --roles PVEAuditor
 ```
 ```sh
-pveum user token add g2glance@pve glasses --privsep 0
+pveum user token add rackglance@pve glasses --privsep 0
 ```
 
-Then, on the Debian-based machine that will run the relay, as root, fetch the code into `/opt/g2-proxmox` with the `curl` command from the README, which also runs `install.sh`. Off a Proxmox host, its first run creates `/etc/g2-proxmox-relay.env` from [`.env.example`](../relay/.env.example) and stops. Fill in `PVE_URL`, `PVE_TOKEN_SECRET` and `RELAY_TOKEN` (generate it with `openssl rand -hex 24`), run `install.sh` again, then `tailscale serve --bg 8787`.
+Then, on the Debian-based machine that will run the relay, as root, fetch the code into `/opt/rackglance` with the `curl` command from the README, which also runs `install.sh`. Off a Proxmox host, its first run creates `/etc/rackglance-relay.env` from [`.env.example`](../relay/.env.example) and stops. Fill in `PVE_URL`, `PVE_TOKEN_SECRET` and `RELAY_TOKEN` (generate it with `openssl rand -hex 24`), run `install.sh` again, then `tailscale serve --bg 8787`.
 
 For TLS to Proxmox from another machine: if the node has a real certificate (for example from Let's Encrypt via the ACME tab), set `PVE_URL` to the name on that certificate. Otherwise copy `/etc/pve/pve-root-ca.pem` from a node and set `PVE_CA_FILE`. `PVE_INSECURE_TLS=1` also works, but it skips certificate verification.
 

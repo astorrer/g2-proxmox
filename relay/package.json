@@ -1,5 +1,5 @@
 {
-  "name": "g2-proxmox-relay",
+  "name": "rackglance-relay",
   "version": "0.1.0",
   "description": "Tailnet relay that turns the Proxmox VE API into a small status summary for the Even Realities G2 plugin",
   "license": "MIT",

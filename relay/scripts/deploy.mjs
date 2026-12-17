@@ -8,7 +8,7 @@
 // The target comes from --host user@machine, or DEPLOY_HOST in relay/.env.
 // Only committed files are sent (git archive of HEAD), so the server always
 // runs a known commit. The server needs nothing but SSH; the code goes to
-// /opt/g2-proxmox, the previous version is kept at /opt/g2-proxmox.prev, and
+// /opt/rackglance, the previous version is kept at /opt/rackglance.prev, and
 // relay/deploy/install.sh installs and restarts the service. If the new
 // version fails its checks, the previous one is restored.
 
@@ -32,7 +32,7 @@ const host = option('--host') ?? process.env.DEPLOY_HOST ?? envHost
 if (!host) fail('no target. Use --host root@your-pve, or set DEPLOY_HOST in relay/.env')
 if (!/^[\w.@-]+$/.test(host)) fail(`odd host: ${host}`)
 
-const R = '/opt/g2-proxmox'
+const R = '/opt/rackglance'
 // Runs a shell script on the server, optionally feeding it stdin from a process.
 function remote(script, input) {
   return new Promise((resolve, reject) => {
@@ -45,8 +45,8 @@ function remote(script, input) {
 
 // Health and a real summary read, run on the server.
 const CHECK = `
-  T=$(sed -n 's/^RELAY_TOKEN=//p' /etc/g2-proxmox-relay.env | tail -n 1)
-  P=$(sed -n 's/^PORT=//p' /etc/g2-proxmox-relay.env | tail -n 1); P=\${P:-8787}
+  T=$(sed -n 's/^RELAY_TOKEN=//p' /etc/rackglance-relay.env | tail -n 1)
+  P=$(sed -n 's/^PORT=//p' /etc/rackglance-relay.env | tail -n 1); P=\${P:-8787}
   curl -fsS -m 5 http://127.0.0.1:$P/health >/dev/null || { echo "check: /health failed"; exit 1; }
   curl -fsS -m 15 -H "Authorization: Bearer $T" http://127.0.0.1:$P/v1/summary |
     node -e 'const s = JSON.parse(require("fs").readFileSync(0, "utf8"));
@@ -87,7 +87,7 @@ const archive = spawn('git', ['-C', '..', 'archive', '--format=tar', 'HEAD', 're
 try {
   await remote(`set -e
     command -v pveversion >/dev/null && echo "server: $(pveversion)" || true
-    [ -f /etc/g2-proxmox-relay.env ] || { echo "No /etc/g2-proxmox-relay.env on the server. Run install.sh there once first (see README)."; cat >/dev/null; exit 1; }
+    [ -f /etc/rackglance-relay.env ] || { echo "No /etc/rackglance-relay.env on the server. Run install.sh there once first (see README)."; cat >/dev/null; exit 1; }
     rm -rf ${R}.new; mkdir -p ${R}.new
     tar -x -C ${R}.new --no-same-owner
     echo "${sha} ${subject.replace(/[^\w .,:()-]/g, '')}" > ${R}.new/REVISION

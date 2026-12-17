@@ -82,7 +82,7 @@ npm run deploy -- --status     # what's deployed, and a live check
 npm run deploy -- --rollback   # back to the previous deploy
 ```
 
-Only committed code is sent. The server needs nothing but SSH: the previous version is kept in `/opt/g2-proxmox.prev`, `install.sh` restarts the service, and if the new version fails its health and Proxmox checks, the previous one is restored automatically. Without SSH access, run the install command from the README on the server again.
+Only committed code is sent. The server needs nothing but SSH: the previous version is kept in `/opt/rackglance.prev`, `install.sh` restarts the service, and if the new version fails its health and Proxmox checks, the previous one is restored automatically. Without SSH access, run the install command from the README on the server again.
 
 **App**, to Even Hub as a new Private build:
 

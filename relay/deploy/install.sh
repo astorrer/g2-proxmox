@@ -1,14 +1,14 @@
 #!/bin/sh
 # Installs the relay as a systemd service. Run as root from the repo at
-# /opt/g2-proxmox:
+# /opt/rackglance:
 #
-#   sh /opt/g2-proxmox/relay/deploy/install.sh          install or update
-#   sh /opt/g2-proxmox/relay/deploy/install.sh --show   print the phone settings again
+#   sh /opt/rackglance/relay/deploy/install.sh          install or update
+#   sh /opt/rackglance/relay/deploy/install.sh --show   print the phone settings again
 #
 # On a Proxmox host, the first run sets everything up:
-#   - creates a read-only Proxmox user and API token (g2glance@pve!glasses,
+#   - creates a read-only Proxmox user and API token (rackglance@pve!glasses,
 #     role PVEAuditor),
-#   - generates the relay token and writes /etc/g2-proxmox-relay.env (mode 600),
+#   - generates the relay token and writes /etc/rackglance-relay.env (mode 600),
 #   - exposes the relay on your tailnet with `tailscale serve`, if Tailscale
 #     is installed and port 443 is free,
 #   - prints the relay URL and token to enter on your phone.
@@ -19,17 +19,17 @@
 #   - Node: if no node 23.6+ is on PATH, downloads the official tarball,
 #     checks its SHA-256 against nodejs.org's SHASUMS256.txt, unpacks it to
 #     /opt/node-vX and links /usr/local/bin/node. No apt repositories.
-#   - Service: installs and (re)starts g2-proxmox-relay.service.
+#   - Service: installs and (re)starts rackglance-relay.service.
 #
 # An existing config file is never changed, so re-running is safe.
 # Uninstall: see README.
 set -eu
 
 NODE_VERSION=26.13.1
-REPO=/opt/g2-proxmox
-ENV_FILE=/etc/g2-proxmox-relay.env
-UNIT=/etc/systemd/system/g2-proxmox-relay.service
-PVE_USER=g2glance@pve
+REPO=/opt/rackglance
+ENV_FILE=/etc/rackglance-relay.env
+UNIT=/etc/systemd/system/rackglance-relay.service
+PVE_USER=rackglance@pve
 TOKEN_NAME=glasses
 
 [ "$(id -u)" = 0 ] || { echo "Run as root." >&2; exit 1; }
@@ -173,10 +173,10 @@ chmod 600 "$ENV_FILE"
 
 # ---------- Service ----------
 
-install -m 644 "$REPO/relay/deploy/g2-proxmox-relay.service" "$UNIT"
+install -m 644 "$REPO/relay/deploy/rackglance-relay.service" "$UNIT"
 systemctl daemon-reload
-systemctl enable g2-proxmox-relay >/dev/null 2>&1
-systemctl restart g2-proxmox-relay
+systemctl enable rackglance-relay >/dev/null 2>&1
+systemctl restart rackglance-relay
 
 ok=no
 for _ in 1 2 3 4 5 6 7 8 9 10; do
@@ -184,8 +184,8 @@ for _ in 1 2 3 4 5 6 7 8 9 10; do
   sleep 1
 done
 if [ $ok = no ]; then
-  systemctl --no-pager --lines=20 status g2-proxmox-relay || true
-  echo "The relay didn't start. See: journalctl -u g2-proxmox-relay" >&2
+  systemctl --no-pager --lines=20 status rackglance-relay || true
+  echo "The relay didn't start. See: journalctl -u rackglance-relay" >&2
   exit 1
 fi
 echo "Relay running on 127.0.0.1:$(port)"
