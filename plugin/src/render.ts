@@ -262,14 +262,15 @@ export function rowView(c: Cell, width: number): RowView {
     tone = c.tone ?? 'normal'
   } else if (c.kind === 'meters') {
     // cpu [bar] 34%    mem [bar] 66%      3/4
-    const BAR = 62
-    const LABEL = 50 // room for "cpu"/"mem" before the bar
-    const block = 186
+    const BAR = 56
+    const LABEL = 48 // room for "cpu"/"mem" before the bar
+    const PCT = 50 // room for "100%" after the bar
+    const block = 170 // leaves room for a count like 100/120
     segs = []
     for (const [i, label, f] of [[0, 'cpu', c.cpu], [1, 'mem', c.mem]] as const) {
       const x = i * block
       // Right-aligned so the % sign lines up; "100%" still clears the bar.
-      segs.push({ text: label, x }, { text: pct(f), x: x + LABEL + BAR + 58, align: 'right' })
+      segs.push({ text: label, x }, { text: pct(f), x: x + LABEL + BAR + PCT, align: 'right' })
       bars.push({ x: x + LABEL, w: BAR, f })
     }
     segs.push({ text: c.count, x: width - 4, align: 'right' })

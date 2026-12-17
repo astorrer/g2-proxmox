@@ -129,6 +129,23 @@ test('long names are clipped in the header', () => {
   assert.ok(g.header.endsWith('20:41'))
 })
 
+test('node rows fit and keep clear of the bars at every CPU and memory value', () => {
+  const w = cellRegion(screen(HOME)).w
+  for (const count of ['3/4', '21/24', '100/120']) {
+    for (let cpu = 0; cpu <= 100; cpu++) {
+      for (let mem = 0; mem <= 100; mem++) {
+        const v = rowView({ kind: 'meters', cpu: cpu / 100, mem: mem / 100, count }, w)
+        assert.ok(textWidth(v.line) <= w - 4, `row too wide: "${v.line}"`)
+        for (const b of v.bars) for (const seg of v.segs) {
+          const sw = textWidth(seg.text)
+          const x = seg.align === 'right' ? seg.x - sw : seg.x
+          assert.ok(!(x < b.x + b.w + 4 && x + sw + 4 > b.x), `bar under "${seg.text}"`)
+        }
+      }
+    }
+  }
+})
+
 test('every reachable screen in every scenario fits the display', () => {
   const states: ScreenState[] = []
   for (const name of Object.keys(SCENARIOS)) {
