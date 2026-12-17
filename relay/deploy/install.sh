@@ -4,6 +4,7 @@
 #
 #   sh /opt/rackglance/relay/deploy/install.sh          install or update
 #   sh /opt/rackglance/relay/deploy/install.sh --show   print the phone settings again
+#   sh /opt/rackglance/relay/deploy/install.sh --uninstall   remove all of it
 #
 # On a Proxmox host, the first run sets everything up:
 #   - creates a read-only Proxmox user and API token (rackglance@pve!glasses,
@@ -21,8 +22,9 @@
 #     /opt/node-vX and links /usr/local/bin/node. No apt repositories.
 #   - Service: installs and (re)starts rackglance-relay.service.
 #
+#   - Tailscale: if the relay has no URL yet, exposes it or prints what's left to do.
+#
 # An existing config file is never changed, so re-running is safe.
-# Uninstall: see README.
 set -eu
 
 NODE_VERSION=26.13.1
@@ -53,12 +55,33 @@ relay_url() {
     }' "$(port)" || true
 }
 
+tailscale_ready() { command -v tailscale >/dev/null 2>&1 && tailscale status >/dev/null 2>&1; }
+
+# What's left to do before the relay has a URL.
+tailscale_steps() {
+  echo
+  echo "To get a relay URL, run these on this machine:"
+  if ! command -v tailscale >/dev/null 2>&1; then
+    echo "  curl -fsSL https://tailscale.com/install.sh | sh"
+    echo "    (if that stops with a 401 from enterprise.proxmox.com, run: apt-get install -y tailscale)"
+  fi
+  tailscale_ready || echo "  tailscale up"
+  if tailscale_ready && tailscale serve status --json 2>/dev/null | grep -q '"443"'; then
+    echo "  tailscale serve --bg --https=8443 $(port)    (port 443 is already in use by tailscale serve)"
+  else
+    echo "  tailscale serve --bg $(port)"
+    echo "    (if it fails, turn on HTTPS for your tailnet: https://tailscale.com/kb/1153/enabling-https)"
+  fi
+  echo "  sh $REPO/relay/deploy/install.sh --show"
+}
+
 show() {
   url=$(relay_url)
   echo
   echo "Enter these in the Rackglance app on your phone:"
-  echo "  Relay URL:  ${url:-(not exposed yet; see above)}"
+  echo "  Relay URL:  ${url:-(none yet: finish the Tailscale steps below)}"
   echo "  Token:      $(env_value RELAY_TOKEN)"
+  [ -n "$url" ] || tailscale_steps
 }
 
 if [ "${1:-}" = "--show" ]; then
@@ -66,6 +89,42 @@ if [ "${1:-}" = "--show" ]; then
   show
   exit 0
 fi
+
+# Removes only what this script set up: the relay's own `tailscale serve`
+# entry, and Node only if it's the copy linked from /opt/node.
+uninstall() {
+  if [ -f "$ENV_FILE" ] && command -v node >/dev/null 2>&1; then
+    url=$(relay_url)
+    if [ -n "$url" ]; then
+      https_port=$(echo "$url" | sed -n 's|^https://[^/:]*:\([0-9]*\)$|\1|p')
+      tailscale serve --https="${https_port:-443}" off || true
+      echo "Stopped serving $url"
+    fi
+  fi
+  systemctl disable --now rackglance-relay 2>/dev/null || true
+  rm -f "$UNIT" "$ENV_FILE"
+  systemctl daemon-reload
+  if command -v pveum >/dev/null 2>&1 && pveum user list --output-format json | grep -q "\"$PVE_USER\""; then
+    # Deleting only the user would leave the token's entry in token.cfg.
+    pveum user token remove "$PVE_USER" "$TOKEN_NAME" 2>/dev/null || true
+    pveum user delete "$PVE_USER"
+    echo "Removed the Proxmox user $PVE_USER"
+  fi
+  if [ "$(readlink /usr/local/bin/node || true)" = /opt/node/bin/node ]; then
+    dir=$(readlink -f /opt/node)
+    case "$dir" in /opt/node-v*) rm -rf "$dir" ;; esac
+    rm -f /opt/node /usr/local/bin/node
+    echo "Removed Node from /opt"
+  fi
+  rm -rf "$REPO" "$REPO.prev"
+  echo "Rackglance is uninstalled. Tailscale was left as it is."
+}
+
+case "${1:-}" in
+  "") ;;
+  --uninstall) uninstall; exit 0 ;;
+  *) echo "Unknown option: $1 (use --show or --uninstall)" >&2; exit 1 ;;
+esac
 
 # ---------- Node ----------
 
@@ -90,11 +149,26 @@ else
   curl -fsSL -o "$tmp/SHASUMS256.txt" "https://nodejs.org/dist/v$NODE_VERSION/SHASUMS256.txt"
   (cd "$tmp" && grep " $name.tar.xz\$" SHASUMS256.txt | sha256sum -c -)
   rm -rf "/opt/$name"
-  tar -xJf "$tmp/$name.tar.xz" -C /opt
+  tar -xJf "$tmp/$name.tar.xz" -C /opt --no-same-owner
   ln -sfn "/opt/$name" /opt/node
   ln -sf /opt/node/bin/node /usr/local/bin/node
+  if ! /usr/local/bin/node --version >/dev/null 2>&1; then
+    # Proxmox has it; minimal Debian containers don't.
+    echo "Node can't start. Run this, then run the installer again:" >&2
+    echo "  apt-get install -y libatomic1" >&2
+    exit 1
+  fi
   echo "Installed node $(/usr/local/bin/node --version) in /opt/$name"
 fi
+
+# Earlier versions of this script kept the archive's owner (uid 1001), so a
+# user with that id could have replaced a binary that root runs.
+for dir in /opt/node-v*-linux-*; do
+  if [ -d "$dir" ] && [ "$(readlink -f /opt/node)" = "$dir" ] && [ "$(stat -c %u "$dir")" = 1001 ]; then
+    chown -R root:root "$dir"
+    echo "Made root the owner of $dir"
+  fi
+done
 
 # ---------- Config ----------
 
@@ -140,20 +214,13 @@ EOF
 }
 
 setup_tailscale() {
-  if ! command -v tailscale >/dev/null 2>&1; then
-    echo "Tailscale isn't installed. Install it (https://tailscale.com/download), then run:"
-    echo "  tailscale serve --bg $(port)"
-    return 0
-  fi
-  [ -n "$(relay_url)" ] && return 0
+  # tailscale_steps (printed by show) covers what's missing.
+  tailscale_ready || return 0
   if tailscale serve status --json 2>/dev/null | grep -q '"443"'; then
-    echo "Port 443 is already served by tailscale on this machine. Expose the relay on another port:"
-    echo "  tailscale serve --bg --https=8443 $(port)"
     return 0
   fi
   echo "Exposing the relay on your tailnet: tailscale serve --bg $(port)"
-  timeout 60 tailscale serve --bg "$(port)" ||
-    echo "tailscale serve failed. HTTPS may need enabling for your tailnet: https://tailscale.com/kb/1153/enabling-https"
+  timeout 60 tailscale serve --bg "$(port)" || true
 }
 
 first_run=no
@@ -199,7 +266,10 @@ else
   echo "Warning: /v1/summary returned HTTP $status. Check PVE_URL and the token in $ENV_FILE." >&2
 fi
 
-if [ $first_run = yes ]; then
+# Also when re-run before Tailscale was ready: carry on from there.
+if [ -z "$(relay_url)" ]; then
   setup_tailscale
+  show
+elif [ $first_run = yes ]; then
   show
 fi

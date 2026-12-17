@@ -49,7 +49,13 @@ pveum acl modify / --users rackglance@pve --roles PVEAuditor
 pveum user token add rackglance@pve glasses --privsep 0
 ```
 
-Then, on the Debian-based machine that will run the relay, as root, fetch the code into `/opt/rackglance` with the `curl` command from the README, which also runs `install.sh`. Off a Proxmox host, its first run creates `/etc/rackglance-relay.env` from [`.env.example`](../relay/.env.example) and stops. Fill in `PVE_URL`, `PVE_TOKEN_SECRET` and `RELAY_TOKEN` (generate it with `openssl rand -hex 24`), run `install.sh` again, then `tailscale serve --bg 8787`.
+On the Debian-based machine that will run the relay, install what a minimal container may lack, as root:
+
+```sh
+apt-get install -y curl xz-utils ca-certificates libatomic1
+```
+
+Then, still as root, fetch the code into `/opt/rackglance` with the `curl` command from the README, which also runs `install.sh`. Off a Proxmox host, its first run creates `/etc/rackglance-relay.env` from [`.env.example`](../relay/.env.example) and stops. Fill in `PVE_URL`, `PVE_TOKEN_SECRET` and `RELAY_TOKEN` (generate it with `openssl rand -hex 24`), and run `install.sh` again. It exposes the relay with `tailscale serve` and prints the URL and token.
 
 For TLS to Proxmox from another machine: if the node has a real certificate (for example from Let's Encrypt via the ACME tab), set `PVE_URL` to the name on that certificate. Otherwise copy `/etc/pve/pve-root-ca.pem` from a node and set `PVE_CA_FILE`. `PVE_INSECURE_TLS=1` also works, but it skips certificate verification.
 

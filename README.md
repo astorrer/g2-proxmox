@@ -34,7 +34,7 @@ The relay is a small read-only service that passes your cluster's status to the 
 mkdir -p /opt/rackglance && curl -fsSL https://github.com/astorrer/rackglance/archive/refs/heads/main.tar.gz | tar -xz --strip-components=1 -C /opt/rackglance && sh /opt/rackglance/relay/deploy/install.sh
 ```
 
-It finishes by printing a **relay URL** and a **token**. To see them again:
+It finishes by printing a **relay URL** and a **token**. If Tailscale isn't set up on the host yet, it prints the steps for that first. To see them again:
 
 ```sh
 sh /opt/rackglance/relay/deploy/install.sh --show
@@ -71,7 +71,9 @@ Open Rackglance on your phone, enter the relay URL and token, and tap **Save**.
 | "Network error" or "Relay timed out" | Check that Tailscale is connected on your phone. On Android, *Always-on VPN* keeps it connected. |
 | "Relay rejected the token" | Run the `--show` command above and enter the token again. |
 | No *Private builds* in the Even app | Force-quit the Even app and open it again. |
-| The installer says `tailscale serve` failed | [Turn on HTTPS for your tailnet](https://tailscale.com/kb/1153/enabling-https), then run `tailscale serve --bg 8787` on the host and use `--show` to get the URL. |
+| No relay URL after installing | The installer prints the Tailscale steps that are left. Follow them, or run the install command again once Tailscale is connected. |
+| Tailscale's installer stops with a 401 error from `enterprise.proxmox.com` | This happens on Proxmox without a subscription. Run `apt-get install -y tailscale`, then `tailscale up`. |
+| `tailscale serve` fails | [Turn on HTTPS for your tailnet](https://tailscale.com/kb/1153/enabling-https), then run the install command again. |
 
 ## Updating the relay
 
@@ -80,12 +82,10 @@ Run the install command from step 1 again. It keeps your settings.
 ## Uninstall
 
 ```sh
-tailscale serve --https=443 off
-systemctl disable --now rackglance-relay
-rm /etc/systemd/system/rackglance-relay.service /etc/rackglance-relay.env /usr/local/bin/node
-rm -rf /opt/rackglance /opt/rackglance.prev /opt/node /opt/node-v*
-pveum user delete rackglance@pve    # removes the read-only user and its token
+sh /opt/rackglance/relay/deploy/install.sh --uninstall
 ```
+
+This removes the service, its settings, the read-only Proxmox user and token, and the Node copy the installer added. Tailscale stays.
 
 ## How it works
 
