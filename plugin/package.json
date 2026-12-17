@@ -1,6 +1,6 @@
 {
   "name": "g2-proxmox-plugin",
-  "version": "0.1.4",
+  "version": "0.2.0",
   "description": "Even Realities G2 plugin showing Proxmox VE host and guest status",
   "license": "MIT",
   "private": true,
