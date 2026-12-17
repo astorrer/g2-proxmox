@@ -57,7 +57,7 @@ try {
   out('npm', ['version', next, '--no-git-tag-version', '--allow-same-version'])
   run('npm', ['test', '--silent'])
   run('node', ['scripts/pack.mjs'])
-  run('npx', ['evenhub', 'upload', 'pve-status.ehpk', '--package-id', manifest.package_id, '-m', message])
+  run('npx', ['evenhub', 'upload', 'rackglance.ehpk', '--package-id', manifest.package_id, '-m', message])
   uploaded = true
 } finally {
   if (!uploaded) {
@@ -72,4 +72,4 @@ run('git', ['tag', '-a', tag, '-m', `App ${next}: ${message}`])
 console.log(`
 Uploaded ${next} as a Private build, committed and tagged ${tag}.
   Push:     git push --follow-tags
-  Install:  Even app -> Me -> Apps -> Private builds -> PVE Status -> Install`)
+  Install:  Even app -> Me -> Apps -> Private builds -> Rackglance -> Install`)

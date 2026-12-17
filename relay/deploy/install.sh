@@ -56,7 +56,7 @@ relay_url() {
 show() {
   url=$(relay_url)
   echo
-  echo "Enter these in the PVE Status app on your phone:"
+  echo "Enter these in the Rackglance app on your phone:"
   echo "  Relay URL:  ${url:-(not exposed yet; see above)}"
   echo "  Token:      $(env_value RELAY_TOKEN)"
 }

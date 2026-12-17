@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Builds and packs the plugin into pve-status.ehpk.
+// Builds and packs the plugin into rackglance.ehpk.
 //
 // The committed app.json whitelists any Tailscale HTTPS name (https://*.ts.net),
 // so one package works for everyone whose relay is behind `tailscale serve`.
@@ -7,7 +7,7 @@
 //
 //   npm run pack
 //   npm run pack -- --origin https://pve.example.com   # relay not on *.ts.net
-//   npm run pack -- --id com.yourname.pvestatus        # your own package id
+//   npm run pack -- --id com.yourname.rackglance        # your own package id
 //
 // The manifest actually packed is written to build/app.json.
 
@@ -46,4 +46,4 @@ console.log(`whitelist  ${network.whitelist.join(' ')}`)
 const run = (cmd, argv) => execFileSync(cmd, argv, { stdio: 'inherit' })
 run('npm', ['run', 'build', '--silent'])
 run('node', ['scripts/check-urls.mjs', 'build/app.json', 'dist'])
-run('npx', ['evenhub', 'pack', 'build/app.json', 'dist', '-o', 'pve-status.ehpk'])
+run('npx', ['evenhub', 'pack', 'build/app.json', 'dist', '-o', 'rackglance.ehpk'])

@@ -1,4 +1,4 @@
-# g2-proxmox
+# Rackglance
 
 [![CI](https://github.com/astorrer/g2-proxmox/actions/workflows/ci.yml/badge.svg)](https://github.com/astorrer/g2-proxmox/actions/workflows/ci.yml)
 
@@ -53,16 +53,16 @@ The app isn't in the Even Hub store yet. For now, you build it and install it as
    git clone https://github.com/astorrer/g2-proxmox.git
    cd g2-proxmox/plugin
    npm install
-   npm run pack -- --id com.yourname.pvestatus
+   npm run pack -- --id com.yourname.rackglance
    npx evenhub login
-   npx evenhub create pve-status.ehpk --name "PVE Status" --tagline "Proxmox status on your glasses"
+   npx evenhub create rackglance.ehpk --name "Rackglance" --tagline "Proxmox status on your glasses"
    ```
 
 3. Force-quit and reopen the Even app, then install from *Me → Apps → Private builds*.
 
 ### 3. Connect them
 
-Open PVE Status on your phone, enter the relay URL and token, and tap **Save**.
+Open Rackglance on your phone, enter the relay URL and token, and tap **Save**.
 
 ## Troubleshooting
 
@@ -90,7 +90,7 @@ pveum user delete g2glance@pve    # removes the read-only user and its token
 ## How it works
 
 ```
-G2 glasses ⇄ phone (Even app, runs PVE Status) ──Tailscale/HTTPS──► relay ──► Proxmox API
+G2 glasses ⇄ phone (Even app, runs Rackglance) ──Tailscale/HTTPS──► relay ──► Proxmox API
 ```
 
 The app can't call Proxmox directly, because the Proxmox API doesn't accept requests from web apps (it has no CORS support). The relay also keeps the Proxmox token off your phone.

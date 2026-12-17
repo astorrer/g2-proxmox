@@ -56,10 +56,10 @@ cd plugin && npm run build
 
 ## Packaging
 
-`npm run pack` in `plugin/` builds the app, checks that the bundle mentions no URL outside the whitelist (Even's store review rejects builds that do), and writes `pve-status.ehpk`. Options:
+`npm run pack` in `plugin/` builds the app, checks that the bundle mentions no URL outside the whitelist (Even's store review rejects builds that do), and writes `rackglance.ehpk`. Options:
 
 - `--origin https://pve.example.com` adds an exact origin, if your relay isn't on a `*.ts.net` name.
-- `--id com.yourname.pvestatus` sets your own package id.
+- `--id com.yourname.rackglance` sets your own package id.
 
 The package is the same for everyone: `app.json` allows any Tailscale HTTPS name (`https://*.ts.net`), and each user enters their relay's URL and token on the phone.
 

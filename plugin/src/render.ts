@@ -325,17 +325,17 @@ export function renderScreen(st: ScreenState): Screen {
   const s = st.summary
   if (st.setup) {
     const lines = [
-      'Welcome to PVE Status.', '',
-      ...wrap('To set it up, open PVE Status on your phone and follow the steps there.'),
+      'Welcome to Rackglance.', '',
+      ...wrap('To set it up, open Rackglance on your phone and follow the steps there.'),
       '', 'Tap to try a demo with sample data.', 'Double-tap to exit.',
     ]
-    return textScreen({ ...st, route: HOME }, undefined, 'PVE Status', fullText(lines))
+    return textScreen({ ...st, route: HOME }, undefined, 'Rackglance', fullText(lines))
   }
   if (!s) {
     const lines = st.error
       ? ["Can't reach the relay.", '', ...wrap(st.error), '', 'Retrying every 15s.', 'Double-tap to exit.']
       : ['Fetching status...']
-    return textScreen({ ...st, route: HOME }, undefined, 'PVE Status', fullText(lines))
+    return textScreen({ ...st, route: HOME }, undefined, 'Rackglance', fullText(lines))
   }
   switch (st.route.kind) {
     case 'home': return home(st, s, st.route.page)

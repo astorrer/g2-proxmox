@@ -433,7 +433,7 @@ async function copyCommand() {
 }
 
 function bindPhoneUi() {
-  $('version')!.textContent = `PVE Status ${__APP_VERSION__}`
+  $('version')!.textContent = `Rackglance ${__APP_VERSION__}`
 
   const host = $('relay-host')!
   const showHost = () => {

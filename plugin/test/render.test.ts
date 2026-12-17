@@ -228,7 +228,7 @@ test('composeLine places text at pixel stops within half a space', () => {
 test('before setup, the glasses say what to do instead of showing an error', () => {
   const sc = renderScreen({ route: HOME, now, changes: [], unseen: 0, setup: true, error: 'No relay URL set.' })
   const text = sc.columns!.flatMap(c => c.lines).join(' ')
-  assert.match(text, /Welcome to PVE Status/)
+  assert.match(text, /Welcome to Rackglance/)
   assert.doesNotMatch(text, /reach the relay/)
   assert.match(text, /Tap to try a demo/)
   assert.ok(sc.columns!.every(c => c.lines.length <= TEXT_ROWS))
